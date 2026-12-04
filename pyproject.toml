@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "txfp-dinov3"
+version = "0.1.0"
+description = "Transmitter-fingerprint presence detection with frozen DINOv3 representations"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["radio-frequency", "rf-fingerprinting", "dinov3", "wireless-security"]
+dependencies = [
+  "numpy>=2",
+  "scipy",
+  "pandas",
+  "matplotlib",
+  "scikit-learn",
+  "torch>=2.7",
+  "torchvision",
+  "transformers>=5",
+  "PyYAML",
+  "lmdb",
+  "h5py",
+  "opencv-python",
+  "tqdm",
+]
+
+[project.optional-dependencies]
+full = [
+  "numba",
+  "soundfile",
+  "lightning",
+  "torchsig==2.2.0",
+  "python-docx",
+  "huggingface-hub>=0.34",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

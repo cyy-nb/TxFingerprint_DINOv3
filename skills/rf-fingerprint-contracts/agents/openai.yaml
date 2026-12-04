@@ -1,0 +1,3 @@
+interface:
+  display_name: "RF Fingerprint Contracts"
+  short_description: "Validate RF fingerprint artifacts"

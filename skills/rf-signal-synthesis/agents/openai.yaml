@@ -1,0 +1,3 @@
+interface:
+  display_name: "RF Signal Synthesis"
+  short_description: "Generate paired RF fingerprint data"

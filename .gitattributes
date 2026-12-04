@@ -1,0 +1,6 @@
+* text=auto
+*.h5 binary
+*.png binary
+*.pdf binary
+*.docx binary
+*.safetensors binary

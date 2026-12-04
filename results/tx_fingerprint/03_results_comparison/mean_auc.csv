@@ -1,0 +1,7 @@
+﻿feature,feature_label,fused_mean_auc,constellation_mean_auc,iq_mean_auc,best_representation,best_label,fused_minus_best
+iq_amplitude,IQ 幅度,0.9296,0.9882,0.8014,constellation_only,仅星座图,-0.0586
+iq_phase,IQ 相位,0.5348,0.5520,0.5287,constellation_only,仅星座图,-0.0172
+dc_offset,DC 偏置,0.5800,0.6112,0.5642,constellation_only,仅星座图,-0.0312
+cfo,CFO,0.7958,0.8785,0.6673,constellation_only,仅星座图,-0.0827
+phase_noise,相位噪声,0.7976,0.5794,0.8158,iq_only,仅 I / Q,-0.0182
+nonlinear_amplifier,功放非线性,0.9858,0.9997,0.8718,constellation_only,仅星座图,-0.0139

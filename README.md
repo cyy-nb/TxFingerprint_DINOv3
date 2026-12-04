@@ -1,0 +1,149 @@
+# TxFingerprint_DINOv3
+
+Transmitter-fingerprint presence detection with frozen DINOv3 representations.
+The repository contains the data generator, IQ image front end, token detector,
+result report, and four reusable Codex skills.
+
+This is a controlled simulation study, not an over-the-air device recognition
+system. It uses one virtual transmitter, an ideal receiver, QPSK baseband
+captures, and a fixed 10 dB SNR.
+
+## What the experiment does
+
+Each scene pairs a transmitter with all impairments enabled (`all_on`) against
+six captures that disable one impairment at a time (`without_X`). A detector
+therefore answers a presence question for each fingerprint rather than
+classifying a device identity.
+
+```text
+QPSK base pool
+    -> AWGN / Rayleigh / Rician K=0,6,12 dB
+    -> paired all_on / without_X captures
+    -> constellation-density and raw-IQ images
+    -> frozen DINOv3 ViT-S/16 patch tokens
+    -> two-way token cross-attention
+    -> per-fingerprint AUC, PD, and PFA
+```
+
+The main run contains 3000 independent scenes, 105,000 captures, and a
+2100/450/450 scene split. Scene and base-waveform leakage is checked before
+training. The validation negatives select a 5% target PFA threshold; the test
+split is scored once with the network in evaluation mode.
+
+## Main results
+
+Six fingerprints, five channel conditions, measured on the held-out test split:
+
+| Channel | Macro AUC | Macro PD | Macro PFA |
+| --- | ---: | ---: | ---: |
+| AWGN | 0.9529 | 0.8337 | 0.0615 |
+| Rayleigh | 0.7723 | 0.4930 | 0.0619 |
+| Rician K=0 dB | 0.7754 | 0.4770 | 0.0452 |
+| Rician K=6 dB | 0.7769 | 0.5052 | 0.0400 |
+| Rician K=12 dB | 0.8168 | 0.5704 | 0.0478 |
+
+The macro average hides important heterogeneity. IQ amplitude and PA
+nonlinearity remain strong under fading, CFO degrades sharply without a LOS
+component, and IQ phase and DC offset are near the chance level in the tested
+fading conditions. See the
+[full result table](results/tx_fingerprint/token_cross_attention/all_channels.md)
+and [experiment overview](docs/tx_fingerprint/论文实验总览.md).
+
+## Quick start
+
+```powershell
+git clone https://github.com/<your-account>/TxFingerprint_DINOv3.git
+cd TxFingerprint_DINOv3
+conda env create -f environment.yml
+conda activate txfp_dinov3
+pip install -e . --no-deps
+```
+
+The DINOv3 checkpoint is gated. Accept its license on Hugging Face, then
+download it into the expected local directory:
+
+```powershell
+hf auth login
+python scripts/common/download_backbone.py
+```
+
+Run a 20-scene interface check without touching the formal checkpoints:
+
+```powershell
+$env:RFFI_PROJECT_ROOT = (Get-Location).Path
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-fingerprint-detect/scripts/run.py all `
+  --data work/smoke/smoke.h5 `
+  --cache-dir work/smoke/token_cache `
+  --checkpoint-dir work/smoke/checkpoints `
+  --conditions awgn --epochs 1 `
+  --out work/smoke/awgn.json
+python skills/rf-report/scripts/report.py work/smoke/awgn.json --out-dir work/smoke/report
+```
+
+The full cache is about 118 GiB and takes hours. Exact commands, smoke-test
+expectations, and verification steps are in [docs/REPRODUCING.md](docs/REPRODUCING.md).
+
+## Reusable skills
+
+The pipeline is split into four independent business stages and one shared
+artifact contract:
+
+| Skill | Input | Output |
+| --- | --- | --- |
+| `rf-signal-synthesis` | QPSK source pool and channel settings | paired HDF5 dataset |
+| `rf-iq-imaging` | complex IQ | fixed-scale 448 x 448 images |
+| `rf-fingerprint-detect` | dataset and images | token cache, checkpoint, result JSON |
+| `rf-report` | result JSON | markdown tables and heatmaps |
+| `rf-fingerprint-contracts` | dataset, cache, or result | format and invariant check |
+
+Install the five sibling skill directories into Codex with:
+
+```powershell
+python scripts/common/install_skills.py --dry-run
+python scripts/common/install_skills.py
+```
+
+See [skills/README.md](skills/README.md) for standalone use and handoff
+details. The project checkout must remain available because the skills reuse
+the scientific implementation in `src/txfpdinov3` and
+`scripts/tx_fingerprint`.
+
+## Data and model files
+
+The 18.8 MB base QPSK pool is included. Derived datasets, token caches,
+checkpoints, and DINOv3 weights are excluded from Git. They are reproducible
+from the commands above; see
+[datasets/tx_fingerprint/README.md](datasets/tx_fingerprint/README.md) and
+[models/README.md](models/README.md).
+
+## Repository layout
+
+```text
+src/txfpdinov3/            channels, impairments, imaging, models, metrics
+scripts/tx_fingerprint/    numbered experiment entry points
+scripts/common/            environment, backbone, and skill install helpers
+skills/                    four pipeline skills plus shared contracts
+configs/                   project path and seed settings
+docs/                      reproduction and paper-facing experiment notes
+results/                   frozen metrics, figures, and technical reports
+tests/                     core, report, and inference-mode regressions
+```
+
+## Scope and limitations
+
+- The detector is a frozen-backbone probe, not a fine-tuned ViT.
+- Receiver impairments, real RF front ends, and over-the-air channels are not
+  modeled.
+- The experiment uses one virtual transmitter profile, so the results do not
+  establish cross-device generalization.
+- PD must be read together with the measured PFA; the target is 5%, not a
+  guarantee that every condition achieves exactly 5%.
+- CUDA determinism is not forced. Re-runs are expected to agree statistically,
+  not bit-for-bit.
+
+## License
+
+Project code is released under the MIT License. DINOv3 weights and model files
+remain under the upstream DINOv3 license; they are not redistributed here.
+Third-party reference papers are linked rather than copied into the repository.

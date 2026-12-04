@@ -1,0 +1,7 @@
+﻿feature,feature_label,mean_auc
+iq_amplitude,IQ 幅度,0.8014
+iq_phase,IQ 相位,0.5287
+dc_offset,DC 偏置,0.5642
+cfo,CFO,0.6673
+phase_noise,相位噪声,0.8158
+nonlinear_amplifier,功放非线性,0.8718

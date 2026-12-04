@@ -1,0 +1,3 @@
+interface:
+  display_name: "RF IQ Imaging"
+  short_description: "Render IQ to fixed-scale images"

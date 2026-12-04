@@ -1,0 +1,4 @@
+﻿split,split_label,scenes,rows
+train,训练集,420,14700
+validation,验证集,90,3150
+test,测试集,90,3150

@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you use this project, please cite the repository and the DINOv3 paper."
+title: "TxFingerprint_DINOv3"
+abstract: "Channel-dependent transmitter-fingerprint presence detection with frozen DINOv3 multi-view representations."
+type: software
+license: MIT
+repository-code: "https://github.com/<your-account>/TxFingerprint_DINOv3"
+authors:
+  - name: "D04-Researcher"
+version: "0.1.0"
+date-released: "2026-12-04"
+references:
+  - type: article
+    title: "DINOv3"
+    authors:
+      - name: "Meta AI"
+    url: "https://arxiv.org/abs/2508.10104"

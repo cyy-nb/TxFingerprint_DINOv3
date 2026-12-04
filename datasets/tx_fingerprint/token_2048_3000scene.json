@@ -1,0 +1,102 @@
+{
+  "inputs": {
+    "clean": "datasets/tx_fingerprint/source_qpsk_iq_len4096_3000.h5",
+    "length": 2048,
+    "scenes": 3000,
+    "snr_db": 10.0,
+    "tau_rms_us": 5.0,
+    "taps": 20,
+    "k_dbs": "0,6,12",
+    "seed": 20261122,
+    "variant_set": "detection",
+    "out": "datasets/tx_fingerprint/token_2048_3000scene.h5"
+  },
+  "counts": {
+    "captures": 105000,
+    "scenes": 3000,
+    "conditions": 5,
+    "variants": 7,
+    "train": 73500,
+    "val": 15750,
+    "test": 15750
+  },
+  "condition_specs": [
+    {
+      "name": "awgn",
+      "channel": "awgn",
+      "k_db": NaN
+    },
+    {
+      "name": "rayleigh",
+      "channel": "rayleigh",
+      "k_db": NaN
+    },
+    {
+      "name": "rician_k0",
+      "channel": "rician",
+      "k_db": 0.0
+    },
+    {
+      "name": "rician_k6",
+      "channel": "rician",
+      "k_db": 6.0
+    },
+    {
+      "name": "rician_k12",
+      "channel": "rician",
+      "k_db": 12.0
+    }
+  ],
+  "features": [
+    "iq_amplitude",
+    "iq_phase",
+    "dc_offset",
+    "cfo",
+    "phase_noise",
+    "nonlinear_amplifier"
+  ],
+  "variants": [
+    "all_on",
+    "without_iq_amplitude",
+    "without_iq_phase",
+    "without_dc_offset",
+    "without_cfo",
+    "without_phase_noise",
+    "without_nonlinear_amplifier"
+  ],
+  "transmitter": {
+    "iq_amplitude_db": 0.9,
+    "iq_phase_deg": 3.0,
+    "dc_offset_db": -22.0,
+    "dc_offset_phase_rad": 2.25,
+    "phase_noise_deg": 6.0,
+    "carrier_frequency_offset_hz": 63.0,
+    "pa_backoff_db": 2.0,
+    "am_pm_deg": 3.0,
+    "gain": 1.0
+  },
+  "receiver": null,
+  "channel": {
+    "delay_spread_us": 5.0,
+    "num_taps": 20,
+    "time_varying": false
+  },
+  "note": "Rician K=0 has equal LOS and NLOS power. The separate Rayleigh condition has no LOS; both reuse the same NLOS tap realisation, but they are distinct channel conditions.",
+  "representation": {
+    "raw_iq_grid": [
+      64,
+      32
+    ],
+    "raw_iq_layout": "one measured sample per grid cell; resize to 448",
+    "image_size": 448,
+    "constellation_bins": 128,
+    "constellation_range": [
+      -1.5,
+      1.5
+    ],
+    "constellation_density_scale": 4.0,
+    "images_generated_at_train_time": true
+  },
+  "normalization": "nominal channel output is unit power; that common scale is applied to every fingerprint variant in the same scene/channel",
+  "size_mb": 1595.6
+}

@@ -1,0 +1,368 @@
+{
+  "protocol": "paired scene bootstrap over test positives/negatives",
+  "bootstrap": 3000,
+  "summary": {
+    "iq_amplitude": {
+      "mean_auc_two": 0.9967901234567902,
+      "mean_auc_three": 0.9978765432098765,
+      "delta": 0.001067794238683128,
+      "ci95": [
+        -0.0004944444444445016,
+        0.0029882716049383046
+      ],
+      "excludes_zero": false
+    },
+    "iq_phase": {
+      "mean_auc_two": 0.5544691358024691,
+      "mean_auc_three": 0.5552592592592592,
+      "delta": 0.000736460905349794,
+      "ci95": [
+        -0.014518518518518509,
+        0.01661851851851852
+      ],
+      "excludes_zero": false
+    },
+    "dc_offset": {
+      "mean_auc_two": 0.5941234567901235,
+      "mean_auc_three": 0.5984938271604938,
+      "delta": 0.004466938271604936,
+      "ci95": [
+        -0.006641975308642013,
+        0.016049382716049332
+      ],
+      "excludes_zero": false
+    },
+    "cfo": {
+      "mean_auc_two": 0.8969876543209876,
+      "mean_auc_three": 0.8925679012345679,
+      "delta": -0.004367975308641977,
+      "ci95": [
+        -0.01491358024691356,
+        0.00637160493827162
+      ],
+      "excludes_zero": false
+    },
+    "phase_noise": {
+      "mean_auc_two": 0.8233333333333335,
+      "mean_auc_three": 0.8422716049382716,
+      "delta": 0.019073860082304526,
+      "ci95": [
+        0.0004179012345678563,
+        0.037135802469135795
+      ],
+      "excludes_zero": true
+    },
+    "nonlinear_amplifier": {
+      "mean_auc_two": 0.999925925925926,
+      "mean_auc_three": 0.9998765432098764,
+      "delta": -4.8172839506171996e-05,
+      "ci95": [
+        -0.0003209876543209811,
+        0.0001481481481481639
+      ],
+      "excludes_zero": false
+    }
+  },
+  "rows": [
+    {
+      "condition": "awgn",
+      "feature": "iq_amplitude",
+      "auc_two": 0.9980246913580247,
+      "auc_three": 0.9985185185185186,
+      "delta": 0.0004900823045267498,
+      "ci_low": -0.0029660493827161367,
+      "ci_high": 0.004074074074074121,
+      "excludes_zero": false
+    },
+    {
+      "condition": "awgn",
+      "feature": "iq_phase",
+      "auc_two": 0.8001234567901234,
+      "auc_three": 0.8182716049382716,
+      "delta": 0.018005020576131688,
+      "ci_low": -0.026179012345679164,
+      "ci_high": 0.06629938271604939,
+      "excludes_zero": false
+    },
+    {
+      "condition": "awgn",
+      "feature": "dc_offset",
+      "auc_two": 0.9174074074074073,
+      "auc_three": 0.932962962962963,
+      "delta": 0.015532263374485595,
+      "ci_low": -0.015555555555555548,
+      "ci_high": 0.04876543209876538,
+      "excludes_zero": false
+    },
+    {
+      "condition": "awgn",
+      "feature": "cfo",
+      "auc_two": 1.0,
+      "auc_three": 1.0,
+      "delta": -1.5543122344752192e-18,
+      "ci_low": -1.1102230246251565e-16,
+      "ci_high": 1.1102230246251565e-16,
+      "excludes_zero": false
+    },
+    {
+      "condition": "awgn",
+      "feature": "phase_noise",
+      "auc_two": 0.9032098765432099,
+      "auc_three": 0.912962962962963,
+      "delta": 0.009730246913580248,
+      "ci_low": -0.028151234567901338,
+      "ci_high": 0.04642283950617276,
+      "excludes_zero": false
+    },
+    {
+      "condition": "awgn",
+      "feature": "nonlinear_amplifier",
+      "auc_two": 1.0,
+      "auc_three": 1.0,
+      "delta": 6.291263806209221e-19,
+      "ci_low": -1.1102230246251565e-16,
+      "ci_high": 1.1102230246251565e-16,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "iq_amplitude",
+      "auc_two": 0.9923456790123457,
+      "auc_three": 0.9971604938271604,
+      "delta": 0.004708189300411526,
+      "ci_low": -0.0001234567901234912,
+      "ci_high": 0.012101851851851964,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "iq_phase",
+      "auc_two": 0.4751851851851852,
+      "auc_three": 0.47876543209876543,
+      "delta": 0.0037594238683127585,
+      "ci_low": -0.046666666666666634,
+      "ci_high": 0.05827160493827166,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "dc_offset",
+      "auc_two": 0.508641975308642,
+      "auc_three": 0.5008641975308642,
+      "delta": -0.007594855967078189,
+      "ci_low": -0.03197839506172843,
+      "ci_high": 0.01740740740740732,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "cfo",
+      "auc_two": 0.7276543209876543,
+      "auc_three": 0.7161728395061729,
+      "delta": -0.010716872427983542,
+      "ci_low": -0.044691358024691374,
+      "ci_high": 0.02543827160493826,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "phase_noise",
+      "auc_two": 0.7834567901234568,
+      "auc_three": 0.8006172839506174,
+      "delta": 0.017434650205761328,
+      "ci_low": -0.025688271604938296,
+      "ci_high": 0.06148456790123468,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rayleigh",
+      "feature": "nonlinear_amplifier",
+      "auc_two": 0.9998765432098766,
+      "auc_three": 1.0,
+      "delta": 0.00012325102880658017,
+      "ci_low": -1.1102230246251565e-16,
+      "ci_high": 0.0007407407407407085,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "iq_amplitude",
+      "auc_two": 0.9992592592592593,
+      "auc_three": 0.9976543209876543,
+      "delta": -0.0015509465020576126,
+      "ci_low": -0.004444444444444473,
+      "ci_high": 0.0,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "iq_phase",
+      "auc_two": 0.5018518518518518,
+      "auc_three": 0.49148148148148146,
+      "delta": -0.009999012345679011,
+      "ci_low": -0.02913580246913583,
+      "ci_high": 0.008027777777777845,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "dc_offset",
+      "auc_two": 0.49271604938271607,
+      "auc_three": 0.5024691358024691,
+      "delta": 0.009646337448559668,
+      "ci_low": -0.014200617283950648,
+      "ci_high": 0.033086419753086405,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "cfo",
+      "auc_two": 0.8459259259259259,
+      "auc_three": 0.8429629629629631,
+      "delta": -0.0025916872427983514,
+      "ci_low": -0.032969135802469254,
+      "ci_high": 0.027904320987654375,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "phase_noise",
+      "auc_two": 0.7920987654320988,
+      "auc_three": 0.8045679012345679,
+      "delta": 0.013000370370370367,
+      "ci_low": -0.02284876543209884,
+      "ci_high": 0.04753086419753094,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k0",
+      "feature": "nonlinear_amplifier",
+      "auc_two": 1.0,
+      "auc_three": 0.9995061728395062,
+      "delta": -0.0004865843621399091,
+      "ci_low": -0.0018518518518518823,
+      "ci_high": 0.0,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "iq_amplitude",
+      "auc_two": 0.9961728395061729,
+      "auc_three": 0.9980246913580247,
+      "delta": 0.0017826748971193395,
+      "ci_low": -0.002098765432098748,
+      "ci_high": 0.00679012345679009,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "iq_phase",
+      "auc_two": 0.48,
+      "auc_three": 0.48530864197530865,
+      "delta": 0.00480687242798354,
+      "ci_low": -0.011484567901234513,
+      "ci_high": 0.021358024691358002,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "dc_offset",
+      "auc_two": 0.49777777777777776,
+      "auc_three": 0.4918518518518518,
+      "delta": -0.0054746913580246935,
+      "ci_low": -0.02506172839506171,
+      "ci_high": 0.012469135802469168,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "cfo",
+      "auc_two": 0.9262962962962964,
+      "auc_three": 0.9206172839506173,
+      "delta": -0.006373333333333335,
+      "ci_low": -0.034691358024691366,
+      "ci_high": 0.020987654320987592,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "phase_noise",
+      "auc_two": 0.7741975308641976,
+      "auc_three": 0.821604938271605,
+      "delta": 0.04750308641975308,
+      "ci_low": 0.0016018518518518248,
+      "ci_high": 0.0930925925925927,
+      "excludes_zero": true
+    },
+    {
+      "condition": "rician_k6",
+      "feature": "nonlinear_amplifier",
+      "auc_two": 1.0,
+      "auc_three": 1.0,
+      "delta": -4.810966440042345e-19,
+      "ci_low": -1.1102230246251565e-16,
+      "ci_high": 1.1102230246251565e-16,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "iq_amplitude",
+      "auc_two": 0.9981481481481482,
+      "auc_three": 0.9980246913580247,
+      "delta": -9.102880658436204e-05,
+      "ci_low": -0.0025925925925925934,
+      "ci_high": 0.0025925925925924798,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "iq_phase",
+      "auc_two": 0.5151851851851852,
+      "auc_three": 0.5024691358024691,
+      "delta": -0.012890000000000002,
+      "ci_low": -0.03185185185185185,
+      "ci_high": 0.004814814814814938,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "dc_offset",
+      "auc_two": 0.5540740740740742,
+      "auc_three": 0.5643209876543209,
+      "delta": 0.010225637860082295,
+      "ci_low": -0.013580246913580285,
+      "ci_high": 0.035685185185185354,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "cfo",
+      "auc_two": 0.9850617283950617,
+      "auc_three": 0.9830864197530864,
+      "delta": -0.0021579835390946557,
+      "ci_low": -0.010493827160493852,
+      "ci_high": 0.00530864197530867,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "phase_noise",
+      "auc_two": 0.8637037037037038,
+      "auc_three": 0.8716049382716049,
+      "delta": 0.007700946502057615,
+      "ci_low": -0.0367932098765432,
+      "ci_high": 0.05247222222222224,
+      "excludes_zero": false
+    },
+    {
+      "condition": "rician_k12",
+      "feature": "nonlinear_amplifier",
+      "auc_two": 0.999753086419753,
+      "auc_three": 0.9998765432098766,
+      "delta": 0.0001224691358024688,
+      "ci_low": -1.1102230246251565e-16,
+      "ci_high": 0.0007407407407407085,
+      "excludes_zero": false
+    }
+  ]
+}

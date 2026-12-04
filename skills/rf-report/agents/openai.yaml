@@ -1,0 +1,3 @@
+interface:
+  display_name: "RF Result Report"
+  short_description: "Report fingerprint results"

@@ -1,0 +1,75 @@
+# Reproducing the experiment
+
+## 1. Environment
+
+```powershell
+conda env create -f environment.yml
+conda activate txfp_dinov3
+pip install -e . --no-deps
+python scripts/common/check_environment.py
+```
+
+The lock file `environment.lock.yml` records the original Windows/CUDA
+environment. A 6 GB GPU is enough for frozen feature extraction and the small
+detection head; full ViT fine-tuning is not part of this project.
+
+## 2. Backbone
+
+The DINOv3 checkpoint is gated. Accept the license on Hugging Face, then run:
+
+```powershell
+hf auth login
+python scripts/common/download_backbone.py
+```
+
+The expected local directory is
+`models/facebook/dinov3-vits16-pretrain-lvd1689m`.
+
+## 3. Smoke test
+
+A 20-scene run checks the interfaces without touching formal checkpoints:
+
+```powershell
+$env:RFFI_PROJECT_ROOT = (Get-Location).Path
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-fingerprint-detect/scripts/run.py all `
+  --data work/smoke/smoke.h5 `
+  --cache-dir work/smoke/token_cache `
+  --checkpoint-dir work/smoke/checkpoints `
+  --conditions awgn --epochs 1 `
+  --out work/smoke/awgn.json
+python skills/rf-report/scripts/report.py work/smoke/awgn.json --out-dir work/smoke/report
+```
+
+Use the report and image skill independently when inspecting an existing
+capture or a third-party result.
+
+## 4. Full run
+
+This regenerates the 3000-scene dataset from the committed 600-waveform base
+pool. The token cache is about 118 GiB and the full run takes hours on the
+reference GPU.
+
+```powershell
+python skills/rf-signal-synthesis/scripts/run.py all --scenes 3000
+python skills/rf-fingerprint-detect/scripts/run.py all
+python skills/rf-report/scripts/report.py `
+  results/tx_fingerprint/token_cross_attention/all_channels.json `
+  --out-dir results/skill_report
+```
+
+To score with a checkpoint rather than retrain, use
+`skills/rf-fingerprint-detect/scripts/predict.py`; the entry point refuses
+mismatched data, condition, token count, or cache shape.
+
+## 5. Verification
+
+```powershell
+$env:PYTHONPATH = "$PWD\src"
+python -m unittest discover -s tests -v
+python skills/rf-fingerprint-contracts/scripts/validate.py result results/tx_fingerprint/token_cross_attention/all_channels.json
+```
+
+The reported numbers apply to simulated data, one virtual transmitter, an ideal
+receiver, and a fixed 10 dB SNR. They are not over-the-air or cross-device
+generalization results.

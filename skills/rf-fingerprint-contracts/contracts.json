@@ -1,0 +1,96 @@
+{
+  "schema_version": "1.0",
+  "description": "Canonical constants and artifact contracts for the transmitter RF fingerprint experiment.",
+  "features": [
+    "iq_amplitude",
+    "iq_phase",
+    "dc_offset",
+    "cfo",
+    "phase_noise",
+    "nonlinear_amplifier"
+  ],
+  "feature_labels": {
+    "iq_amplitude": "IQ 幅度",
+    "iq_phase": "IQ 相位",
+    "dc_offset": "DC 偏置",
+    "cfo": "CFO",
+    "phase_noise": "相位噪声",
+    "nonlinear_amplifier": "功放非线性"
+  },
+  "conditions": [
+    "awgn",
+    "rayleigh",
+    "rician_k0",
+    "rician_k6",
+    "rician_k12"
+  ],
+  "condition_labels": {
+    "awgn": "AWGN",
+    "rayleigh": "瑞利",
+    "rician_k0": "莱斯 K=0 dB",
+    "rician_k6": "莱斯 K=6 dB",
+    "rician_k12": "莱斯 K=12 dB"
+  },
+  "splits": {
+    "train": 0,
+    "val": 1,
+    "test": 2
+  },
+  "variants": {
+    "positive": "all_on",
+    "negative_prefix": "without_",
+    "expected_count": 7
+  },
+  "representation": {
+    "image_size": 448,
+    "raw_iq_grid": [64, 32],
+    "constellation_bins": 128,
+    "constellation_range": [-1.5, 1.5],
+    "constellation_density_scale": 4.0,
+    "normalization_rule": "one common power scale per scene/channel; never normalize per image",
+    "frozen_backbone_only": true
+  },
+  "dataset": {
+    "required_datasets": [
+      "iq",
+      "scene_id",
+      "condition",
+      "channel",
+      "k_db",
+      "split",
+      "base_id",
+      "variant",
+      "fp_mask",
+      "fp_active",
+      "common_gain_db",
+      "feature_names"
+    ],
+    "required_attrs": [
+      "sample_rate_hz",
+      "iq_length",
+      "snr_db",
+      "tau_rms_us",
+      "num_taps",
+      "rng_seed",
+      "constellation_bins",
+      "constellation_range",
+      "receiver_model"
+    ]
+  },
+  "token_cache": {
+    "files": {
+      "tokens": "{condition}_tokens_fp16.npy",
+      "cls": "{condition}_cls_fp16.npy",
+      "rows": "{condition}_rows.npy",
+      "meta": "{condition}_meta.json"
+    },
+    "dtype": "float16",
+    "branches": ["constellation", "raw_iq"]
+  },
+  "result": {
+    "top_level_keys": ["conditions", "protocol"],
+    "feature_keys": ["auc", "pd", "pfa", "threshold"],
+    "condition_keys": ["features", "macro_auc", "macro_pd", "macro_pfa"],
+    "macro_order": ["features_within_condition", "conditions_across_fingerprints"]
+  }
+}

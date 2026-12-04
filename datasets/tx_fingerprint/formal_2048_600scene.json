@@ -1,0 +1,111 @@
+{
+  "inputs": {
+    "clean": "datasets/tx_fingerprint/source_qpsk_iq_len4096.h5",
+    "length": 2048,
+    "scenes": 600,
+    "snr_db": 10.0,
+    "tau_rms_us": 5.0,
+    "taps": 20,
+    "k_dbs": "0,6,12",
+    "seed": 20261122,
+    "out": "datasets/tx_fingerprint/formal_2048_600scene.h5"
+  },
+  "counts": {
+    "captures": 21000,
+    "scenes": 600,
+    "conditions": 5,
+    "variants": 7,
+    "train": 14700,
+    "val": 3150,
+    "test": 3150
+  },
+  "condition_specs": [
+    {
+      "name": "awgn",
+      "channel": "awgn",
+      "k_db": NaN
+    },
+    {
+      "name": "rayleigh",
+      "channel": "rayleigh",
+      "k_db": NaN
+    },
+    {
+      "name": "rician_k0",
+      "channel": "rician",
+      "k_db": 0.0
+    },
+    {
+      "name": "rician_k6",
+      "channel": "rician",
+      "k_db": 6.0
+    },
+    {
+      "name": "rician_k12",
+      "channel": "rician",
+      "k_db": 12.0
+    }
+  ],
+  "features": [
+    "iq_amplitude",
+    "iq_phase",
+    "dc_offset",
+    "cfo",
+    "phase_noise",
+    "nonlinear_amplifier"
+  ],
+  "variants": [
+    "all_on",
+    "without_iq_amplitude",
+    "without_iq_phase",
+    "without_dc_offset",
+    "without_cfo",
+    "without_phase_noise",
+    "without_nonlinear_amplifier"
+  ],
+  "transmitter": {
+    "iq_amplitude_db": 0.9,
+    "iq_phase_deg": 3.0,
+    "dc_offset_db": -22.0,
+    "dc_offset_phase_rad": 2.25,
+    "phase_noise_deg": 6.0,
+    "carrier_frequency_offset_hz": 63.0,
+    "pa_backoff_db": 2.0,
+    "am_pm_deg": 3.0,
+    "gain": 1.0
+  },
+  "receiver": null,
+  "channel": {
+    "delay_spread_us": 5.0,
+    "num_taps": 20,
+    "time_varying": false
+  },
+  "note": "7 variants: all_on plus six without_X. nominal is computed only for the common power scale during generation and is not stored.",
+  "representation": {
+    "primary": "constellation_iq",
+    "channels": [
+      "channel 0: fixed-range constellation density",
+      "channel 1: raw time-domain I",
+      "channel 2: raw time-domain Q"
+    ],
+    "raw_iq_grid": [
+      64,
+      32
+    ],
+    "raw_iq_layout": "one measured sample per grid cell; resize to 448",
+    "image_size": 448,
+    "constellation_bins": 128,
+    "constellation_range": [
+      -1.5,
+      1.5
+    ],
+    "constellation_density_scale": 4.0,
+    "images_generated_at_train_time": true,
+    "ablations": [
+      "raw_iq",
+      "constellation"
+    ]
+  },
+  "normalization": "nominal channel output is unit power; that common scale is applied to every fingerprint variant in the same scene/channel",
+  "size_mb": 319.3
+}

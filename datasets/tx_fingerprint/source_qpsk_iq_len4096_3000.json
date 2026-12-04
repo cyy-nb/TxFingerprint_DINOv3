@@ -1,0 +1,28 @@
+{
+  "source": "datasets\\tx_fingerprint\\source_qpsk_iq_len4096.h5",
+  "output": "datasets\\tx_fingerprint\\source_qpsk_iq_len4096_3000.h5",
+  "retained_original": 600,
+  "generated_new": 2400,
+  "modulation": "qpsk",
+  "pulse_shape": "srrc",
+  "alpha_rolloff": 0.35,
+  "sample_rate_hz": 1000000.0,
+  "symbol_rate_hz": 100000.0,
+  "rng_seed": 20261128,
+  "seed_rule": "numpy.default_rng(seed + 1000003 * index)",
+  "checks": {
+    "count": 3000,
+    "unique_real": 3000,
+    "unique_imag": 3000,
+    "unique_joint_by_rounded_halves": true,
+    "power_mean": 1.0,
+    "power_max_abs_error": 2.384185791015625e-07,
+    "occupied_99pct_mhz": {
+      "mean": 0.136503662109375,
+      "p05": 0.113525390625,
+      "median": 0.1162109375,
+      "p95": 0.33056640625
+    },
+    "qpsk_symbol_geometry_mae": 0.09120529667003204
+  }
+}

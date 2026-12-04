@@ -1,0 +1,37 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+*.log
+*.tmp
+.env
+.env.*
+!.env.example
+
+datasets/sig53/
+datasets/rffi_phase1_realistic/
+datasets/feature_cache/
+datasets/prepared/*.csv
+datasets/prepared/*.log
+datasets/tx_fingerprint/*.h5
+!datasets/tx_fingerprint/source_qpsk_iq_len4096.h5
+checkpoints/
+work/
+output/
+
+models/facebook/**/*.safetensors
+models/facebook/**/*.bin
+models/facebook/**/.cache/
+
+.idea/
+.vscode/
+*.swp
+
+# Internal working notes, not part of the public release.
+PROGRESS.md
+SESSION_LOG.md
+AI_PROJECT_RULES.md
+
+# Reference papers are linked rather than redistributed.
+papers/**/*.pdf
