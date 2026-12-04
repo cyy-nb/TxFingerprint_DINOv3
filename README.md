@@ -52,7 +52,7 @@ and [experiment overview](docs/tx_fingerprint/论文实验总览.md).
 ## Quick start
 
 ```powershell
-git clone https://github.com/<your-account>/TxFingerprint_DINOv3.git
+git clone https://github.com/cyy-nb/TxFingerprint_DINOv3.git
 cd TxFingerprint_DINOv3
 conda env create -f environment.yml
 conda activate txfp_dinov3

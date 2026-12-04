@@ -4,7 +4,7 @@ title: "TxFingerprint_DINOv3"
 abstract: "Channel-dependent transmitter-fingerprint presence detection with frozen DINOv3 multi-view representations."
 type: software
 license: MIT
-repository-code: "https://github.com/<your-account>/TxFingerprint_DINOv3"
+repository-code: "https://github.com/cyy-nb/TxFingerprint_DINOv3"
 authors:
   - name: "D04-Researcher"
 version: "0.1.0"
