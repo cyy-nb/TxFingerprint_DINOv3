@@ -71,7 +71,9 @@ Run a 20-scene interface check without touching the formal checkpoints:
 
 ```powershell
 $env:RFFI_PROJECT_ROOT = (Get-Location).Path
-python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 `
+  --pool datasets/tx_fingerprint/source_qpsk_iq_len4096.h5 `
+  --dataset work/smoke/smoke.h5
 python skills/rf-fingerprint-detect/scripts/run.py all `
   --data work/smoke/smoke.h5 `
   --cache-dir work/smoke/token_cache `
@@ -103,6 +105,9 @@ Install the five sibling skill directories into Codex with:
 python scripts/common/install_skills.py --dry-run
 python scripts/common/install_skills.py
 ```
+
+For one stage only, pass `--only rf-signal-synthesis`; its shared contract is
+installed automatically.
 
 See [skills/README.md](skills/README.md) for standalone use and handoff
 details. The project checkout must remain available because the skills reuse

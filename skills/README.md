@@ -30,12 +30,19 @@ datasets/...` works from any working directory.
 
 ## Install into Codex
 
-Install all five sibling directories together; the stage scripts look for the
+Install all five sibling directories by default; the stage scripts look for the
 contract validator next to themselves:
 
 ```powershell
 python scripts/common/install_skills.py --dry-run
 python scripts/common/install_skills.py
+```
+
+To use just one stage, select it by name. The shared contract is installed
+automatically:
+
+```powershell
+python scripts/common/install_skills.py --only rf-signal-synthesis
 ```
 
 The default destination is `$env:CODEX_HOME\skills` or
@@ -67,7 +74,7 @@ The full run needs about 118 GiB of token cache and hours of GPU time. Use a
 directory:
 
 ```bash
-python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --pool datasets/tx_fingerprint/source_qpsk_iq_len4096.h5 --dataset work/smoke/smoke.h5
 python skills/rf-fingerprint-detect/scripts/run.py featurize --data work/smoke/smoke.h5 --cache-dir work/smoke/token_cache --conditions awgn
 python skills/rf-fingerprint-detect/scripts/run.py train --data work/smoke/smoke.h5 --cache-dir work/smoke/token_cache --checkpoint-dir work/smoke/checkpoints --conditions awgn --epochs 1 --out work/smoke/awgn.json
 python skills/rf-report/scripts/report.py work/smoke/awgn.json --out-dir work/smoke/report

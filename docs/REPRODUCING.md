@@ -31,7 +31,9 @@ A 20-scene run checks the interfaces without touching formal checkpoints:
 
 ```powershell
 $env:RFFI_PROJECT_ROOT = (Get-Location).Path
-python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 `
+  --pool datasets/tx_fingerprint/source_qpsk_iq_len4096.h5 `
+  --dataset work/smoke/smoke.h5
 python skills/rf-fingerprint-detect/scripts/run.py all `
   --data work/smoke/smoke.h5 `
   --cache-dir work/smoke/token_cache `

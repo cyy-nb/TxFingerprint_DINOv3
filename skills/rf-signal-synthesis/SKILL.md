@@ -16,7 +16,9 @@ only in what the experiment intends to test.
 
 ```bash
 python skills/rf-signal-synthesis/scripts/run.py all
-python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 --dataset work/smoke/smoke.h5
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 \
+  --pool datasets/tx_fingerprint/source_qpsk_iq_len4096.h5 \
+  --dataset work/smoke/smoke.h5
 ```
 
 `pool` builds the 3000 unique QPSK waveforms if they are missing, `dataset`
@@ -59,5 +61,5 @@ inspection, or straight to
 
 `--scenes` must not exceed the number of unique waveforms in the pool; otherwise
 the same waveform would appear in more than one scene and leak across splits.
-For a quick smoke test use `--scenes 20`, which still produces
-`20 x 5 x 7 = 700` captures.
+For a quick smoke test use `--scenes 20` with the committed 600-waveform base
+pool, which still produces `20 x 5 x 7 = 700` captures.

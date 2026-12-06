@@ -1,4 +1,4 @@
-"""Install the five RF fingerprint skills into a Codex skills directory."""
+"""Install RF fingerprint skills into a Codex skills directory."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ SKILLS = (
     "rf-fingerprint-detect",
     "rf-report",
 )
+DEMONSTRATION_SKILLS = SKILLS[1:]
 
 
 def default_destination() -> Path:
@@ -52,9 +53,22 @@ def main() -> int:
     )
     parser.add_argument("--force", action="store_true", help="replace differing installed copies")
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        choices=DEMONSTRATION_SKILLS,
+        help=(
+            "install selected skills plus the shared contract dependency; "
+            "defaults to all five directories"
+        ),
+    )
     args = parser.parse_args()
 
-    missing = [name for name in SKILLS if not (SOURCE / name / "SKILL.md").is_file()]
+    selected = list(args.only) if args.only else list(SKILLS)
+    if "rf-fingerprint-contracts" not in selected:
+        selected.insert(0, "rf-fingerprint-contracts")
+
+    missing = [name for name in selected if not (SOURCE / name / "SKILL.md").is_file()]
     if missing:
         print(f"source skill directories are incomplete: {', '.join(missing)}", file=sys.stderr)
         return 2
@@ -62,11 +76,12 @@ def main() -> int:
     dest = args.dest.expanduser().resolve()
     print(f"source:      {SOURCE}")
     print(f"destination: {dest}")
+    print(f"skills:      {', '.join(selected)}")
     if args.dry_run:
         print("dry run only")
 
     blocked = False
-    for name in SKILLS:
+    for name in selected:
         source = SOURCE / name
         target = dest / name
         if target.exists() and directories_match(source, target):
