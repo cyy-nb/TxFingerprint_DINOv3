@@ -111,6 +111,7 @@ def build_dataset(args) -> None:
                 str(args.taps),
                 "--k-dbs",
                 args.k_dbs,
+                *(["--profile", str(resolve(args.profile))] if args.profile else []),
                 "--seed",
                 str(args.dataset_seed),
                 "--out",
@@ -118,6 +119,20 @@ def build_dataset(args) -> None:
             ],
         )
     run(VALIDATE, ["dataset", str(dataset)])
+
+
+def validate_k_dbs(value: str) -> list[float]:
+    """Reject partially supported K values before any artifact is touched."""
+    try:
+        parsed = [float(item) for item in value.split(",") if item.strip()]
+    except ValueError as exc:
+        raise SystemExit(f"--k-dbs must be a comma-separated numeric list: {value!r}") from exc
+    if parsed != [0.0, 6.0, 12.0]:
+        raise SystemExit(
+            "the published contract supports exactly Rician K=0,6,12 dB; "
+            "custom K values require a new contract version"
+        )
+    return parsed
 
 
 def main() -> int:
@@ -142,11 +157,20 @@ def main() -> int:
     parser.add_argument("--snr-db", type=float, default=10.0)
     parser.add_argument("--tau-rms-us", type=float, default=5.0)
     parser.add_argument("--taps", type=int, default=20)
-    parser.add_argument("--k-dbs", default="0,6,12")
+    parser.add_argument(
+        "--k-dbs",
+        default="0,6,12",
+        help="fixed published conditions; only 0,6,12 is accepted",
+    )
     parser.add_argument("--pool-seed", type=int, default=20261128)
     parser.add_argument("--dataset-seed", type=int, default=20261122)
+    parser.add_argument(
+        "--profile",
+        help="versioned transmitter impairment JSON; omit for qpsk_nominal_v1",
+    )
     parser.add_argument("--force", action="store_true", help="overwrite existing artifacts")
     args = parser.parse_args()
+    validate_k_dbs(args.k_dbs)
 
     if args.stage in ("pool", "all"):
         build_pool(args)

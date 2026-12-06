@@ -32,6 +32,9 @@ Exit code 0 means every invariant holds. Non-zero prints one line per failure.
 Dataset:
 
 - All required datasets and attributes exist.
+- `profile_id` and `profile_sha256` must either both be absent (legacy data) or
+  both be present and well formed. A profile changes only impairment strengths,
+  not feature names, variant names, or channel conditions.
 - `variant` contains exactly `all_on` plus six `without_<feature>` names. A name
   missing here usually means a fixed-width HDF5 string truncated it.
 - Every scene maps to exactly one split and one base waveform, and no base

@@ -1,0 +1,14 @@
+{
+  "profile_id": "qpsk_nominal_v1",
+  "description": "Nominal single-transmitter profile used by the 3000-scene main experiment.",
+  "impairments": {
+    "iq_amplitude_db": 0.9,
+    "iq_phase_deg": 3.0,
+    "dc_offset_db": -22.0,
+    "dc_offset_phase_rad": 2.25,
+    "phase_noise_deg": 6.0,
+    "carrier_frequency_offset_hz": 63.0,
+    "pa_backoff_db": 2.0,
+    "am_pm_deg": 3.0
+  }
+}

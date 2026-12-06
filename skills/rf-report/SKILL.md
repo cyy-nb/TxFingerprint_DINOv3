@@ -33,7 +33,8 @@ Outputs `report.md`, `combined.json`, and one heatmap per requested metric.
 - Macro averages are taken within a condition across the six fingerprints. Do not
   average all channel-by-fingerprint cells into one number.
 - PD is only meaningful together with the measured PFA; tables always print both.
-- Inputs whose protocols differ are rejected instead of merged.
+- Inputs whose protocols differ are rejected instead of merged. Results with a
+  different `profile_id` or `profile_sha256` are never placed in one table.
 - The combined output is validated against the contract before success is
   reported.
 
@@ -52,5 +53,6 @@ Validate any third-party result with
 ## Interpretation
 
 Report the conditions the experiment actually covered. This project uses
-simulated data, one transmitter profile, an ideal receiver, and a fixed 10 dB SNR;
-do not present the numbers as cross-device or over-the-air generalization.
+simulated data, one transmitter profile per table, an ideal receiver, and a
+fixed 10 dB SNR for the main run; do not present the numbers as cross-device or
+over-the-air generalization.

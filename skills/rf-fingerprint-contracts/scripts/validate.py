@@ -51,6 +51,17 @@ def check_dataset(path: Path, contract: dict) -> list[str]:
         if errors:
             return errors
 
+        # Profile provenance is optional so datasets produced before profiles
+        # existed remain valid, but never accept a partial or malformed record.
+        has_id = "profile_id" in handle.attrs
+        has_hash = "profile_sha256" in handle.attrs
+        if has_id != has_hash:
+            errors.append("profile_id and profile_sha256 must be written together")
+        if has_hash:
+            digest = str(handle.attrs["profile_sha256"])
+            if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                errors.append("profile_sha256 must be 64 lowercase hexadecimal characters")
+
         variant = _labels(handle["variant"])
         observed = set(variant.tolist())
         if observed != set(expected_variants):
@@ -147,6 +158,13 @@ def check_cache(
     tokens = np.load(paths["tokens"], mmap_mode="r")
     rows = np.load(paths["rows"])
 
+    for key in ("profile_id", "profile_sha256"):
+        meta_value = meta.get(key)
+        if meta_value is not None:
+            if not isinstance(meta_value, str) or not meta_value:
+                errors.append(f"cache meta {key} must be a non-empty string or null")
+        if data_path is None:
+            continue
     if meta.get("complete") is not True:
         errors.append("cache is not marked complete")
     if meta.get("condition") != condition:
@@ -169,6 +187,17 @@ def check_cache(
         import h5py
 
         with h5py.File(data_path, "r") as handle:
+            dataset_profile = {
+                key: (
+                    str(handle.attrs[key]) if key in handle.attrs else None
+                )
+                for key in ("profile_id", "profile_sha256")
+            }
+            for key, value in dataset_profile.items():
+                if meta.get(key) != value:
+                    errors.append(
+                        f"cache {key} {meta.get(key)!r} does not match dataset {value!r}"
+                    )
             labels = _labels(handle["condition"])
             expected_rows = np.nonzero(labels == condition)[0].astype(np.int64)
             if expected_rows.size != rows.size or not np.array_equal(

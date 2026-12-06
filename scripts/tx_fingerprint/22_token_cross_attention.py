@@ -689,8 +689,27 @@ def main() -> None:
     conditions = [value for value in args.conditions.split(",") if value]
     combined = {"conditions": {}, "protocol": {}}
     with h5py.File(_ROOT / args.data, "r") as handle:
+        profile = {
+            "profile_id": (
+                str(handle.attrs["profile_id"])
+                if "profile_id" in handle.attrs
+                else None
+            ),
+            "profile_sha256": (
+                str(handle.attrs["profile_sha256"])
+                if "profile_sha256" in handle.attrs
+                else None
+            ),
+        }
         for condition in conditions:
             cache = load_cache(_ROOT / args.cache_dir, condition, args.token_stride)
+            if (
+                cache["meta"].get("profile_id") != profile["profile_id"]
+                or cache["meta"].get("profile_sha256") != profile["profile_sha256"]
+            ):
+                raise SystemExit(
+                    f"{condition}: token cache profile does not match the dataset"
+                )
             combined["conditions"][condition] = run_condition(
                 condition,
                 cache,
@@ -715,6 +734,7 @@ def main() -> None:
         "batch_size": args.batch_size,
         "target_pfa": args.target_pfa,
         "scoring_mode": "eval (dropout disabled before threshold selection and test)",
+        **profile,
         "conditions": conditions,
     }
     out = _ROOT / args.out

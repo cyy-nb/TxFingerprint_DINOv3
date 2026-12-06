@@ -22,3 +22,8 @@ conditions: AWGN, Rayleigh, and Rician K=0/6/12 dB. The JSON files record the
 transmitter impairments, channel parameters, split counts, and image settings.
 The fixed 10 dB SNR, ideal receiver, and single-transmitter scope are part of the
 experimental definition, not optional defaults.
+
+New datasets also record `profile_id` and `profile_sha256`. The default
+`qpsk_nominal_v1` reproduces the published transmitter; alternate profiles may
+change only the eight impairment strengths listed in
+`configs/transmitter_profiles/`.

@@ -30,6 +30,24 @@ The main run contains 3000 independent scenes, 105,000 captures, and a
 training. The validation negatives select a 5% target PFA threshold; the test
 split is scored once with the network in evaluation mode.
 
+## Transmitter profiles
+
+The six impairment types, seven paired variants, and five channel conditions are
+fixed experimental definitions. The strength of each impairment can be changed
+with a versioned profile without touching the downstream skills:
+
+```powershell
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 200 `
+  --profile configs/transmitter_profiles/qpsk_cfo_2x_v1.json `
+  --dataset work/cfo2x/cfo2x.h5
+```
+
+Omitting `--profile` uses `qpsk_nominal_v1`, which is numerically identical to
+the published main experiment. Outputs record `profile_id` and
+`profile_sha256`; the image, detection, and report skills still consume the same
+HDF5 schema. `--k-dbs` accepts only the published `0,6,12`; custom channel sets
+require a new contract version rather than a partially supported CLI value.
+
 ## Main results
 
 Six fingerprints, five channel conditions, measured on the held-out test split:

@@ -87,6 +87,23 @@ def main() -> int:
     from sklearn.metrics import roc_auc_score
 
     with h5py.File(resolve(args.data), "r") as handle:
+        profile = {
+            "profile_id": (
+                str(handle.attrs["profile_id"])
+                if "profile_id" in handle.attrs
+                else None
+            ),
+            "profile_sha256": (
+                str(handle.attrs["profile_sha256"])
+                if "profile_sha256" in handle.attrs
+                else None
+            ),
+        }
+        if (
+            cache["meta"].get("profile_id") != profile["profile_id"]
+            or cache["meta"].get("profile_sha256") != profile["profile_sha256"]
+        ):
+            raise SystemExit("token cache profile does not match the dataset")
         groups = module.scene_groups(cache["rows"], handle)
         result = {"condition": args.condition, "features": {}}
         for feature in module.FEATURES:
@@ -151,6 +168,7 @@ def main() -> int:
             "target_pfa": args.target_pfa,
             "threshold_source": "validation negatives",
             "scoring_mode": "eval (dropout disabled)",
+            **profile,
             "conditions": [args.condition],
         },
     }

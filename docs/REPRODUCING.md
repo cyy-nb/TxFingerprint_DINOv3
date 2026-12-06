@@ -60,6 +60,23 @@ python skills/rf-report/scripts/report.py `
   --out-dir results/skill_report
 ```
 
+### Fingerprint-strength profiles
+
+Keep the default profile for the published main results. To run a paired
+strength-sensitivity study, copy a file in `configs/transmitter_profiles/`,
+change only the eight impairment values, and pass it to the synthesis skill:
+
+```powershell
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 200 `
+  --profile configs/transmitter_profiles/qpsk_cfo_2x_v1.json `
+  --dataset work/cfo2x/cfo2x.h5
+```
+
+Do not compare thresholds fitted under different profiles without recalibration.
+Use AUC for paired strength comparisons, and refit the 5% target-PFA threshold on
+each profile's validation negatives. The dataset records the profile identifier
+and SHA-256 digest so results cannot be silently mixed.
+
 To score with a checkpoint rather than retrain, use
 `skills/rf-fingerprint-detect/scripts/predict.py`; the entry point refuses
 mismatched data, condition, token count, or cache shape.

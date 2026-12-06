@@ -68,6 +68,18 @@ def main() -> None:
 
     with h5py.File(data_path, "r") as handle:
         rows = condition_rows(handle, args.condition)
+        profile = {
+            "profile_id": (
+                str(handle.attrs["profile_id"])
+                if "profile_id" in handle.attrs
+                else None
+            ),
+            "profile_sha256": (
+                str(handle.attrs["profile_sha256"])
+                if "profile_sha256" in handle.attrs
+                else None
+            ),
+        }
         if args.limit:
             rows = rows[: args.limit]
         length = int(handle["iq"].shape[1])
@@ -93,6 +105,11 @@ def main() -> None:
             )
         if not np.array_equal(saved_rows, rows):
             raise SystemExit("existing token cache row mapping does not match")
+        if (
+            saved_meta.get("profile_id") != profile["profile_id"]
+            or saved_meta.get("profile_sha256") != profile["profile_sha256"]
+        ):
+            raise SystemExit("existing token cache belongs to a different profile")
         if saved_meta.get("complete") is not True:
             raise SystemExit("existing token cache is not marked complete")
         print(f"reusing {token_path}")
@@ -209,6 +226,7 @@ def main() -> None:
             tokens.nbytes / 1024**3, 3
         ),
         "length": length,
+        **profile,
         "complete": True,
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")

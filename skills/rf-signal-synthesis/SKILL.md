@@ -28,6 +28,28 @@ unless `--force` is passed.
 Defaults reproduce the 3000-scene study: 105000 captures, 5 conditions, 7
 variants, 10 dB SNR, 5 us RMS delay spread, 20 taps.
 
+## Transmitter profiles
+
+The six impairment *types* and the seven paired variants are fixed by the
+shared contract. Their physical strengths are configurable through a versioned
+JSON profile:
+
+```bash
+python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 200 \
+  --profile configs/transmitter_profiles/qpsk_cfo_2x_v1.json \
+  --dataset work/cfo2x/cfo2x.h5
+```
+
+Omit `--profile` to reproduce the published `qpsk_nominal_v1` transmitter.
+Each dataset records `profile_id` and `profile_sha256` in both HDF5 attributes
+and the JSON metadata. A profile must contain all eight impairment values and
+cannot add or remove a fingerprint. Changing feature names, variant names, or
+channel conditions requires a new contract version rather than a new profile.
+
+The channel set is fixed at AWGN, Rayleigh, and Rician K=0/6/12 dB. `--k-dbs`
+is retained only for explicit contract checking; values other than `0,6,12`
+are rejected before generation.
+
 ## What the dataset contains
 
 Per capture: complex IQ plus `scene_id`, `condition`, `channel`, `k_db`, `split`,

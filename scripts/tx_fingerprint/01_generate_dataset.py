@@ -23,6 +23,12 @@ import h5py
 import numpy as np
 
 from txfpdinov3.data import channels, impairments
+from txfpdinov3.data.transmitter_profiles import (
+    default_profile,
+    load_profile,
+    profile_metadata,
+    to_impairment_profile,
+)
 
 SAMPLE_RATE = 1_000_000.0
 FEATURES = (
@@ -43,19 +49,11 @@ def build_detection_masks() -> list[tuple[str, dict[str, bool]]]:
     return out
 
 
-def transmitter_profile() -> impairments.ImpairmentProfile:
-    """The same one-transmitter profile used by the existing QPSK pilot."""
-    return impairments.ImpairmentProfile(
-        iq_amplitude_db=0.9,
-        iq_phase_deg=3.0,
-        dc_offset_db=-22.0,
-        dc_offset_phase_rad=2.25,
-        phase_noise_deg=6.0,
-        carrier_frequency_offset_hz=63.0,
-        pa_backoff_db=2.0,
-        am_pm_deg=3.0,
-        gain=1.0,
-    )
+def transmitter_profile(profile_path: str | None = None) -> dict:
+    """Load the nominal profile or a researcher-supplied impairment profile."""
+    if profile_path is None:
+        return default_profile()
+    return load_profile(profile_path)
 
 
 def condition_specs(k_values: list[float]) -> list[dict]:
@@ -120,6 +118,13 @@ def main() -> None:
     parser.add_argument("--k-dbs", default="0,6,12")
     parser.add_argument("--seed", type=int, default=20261122)
     parser.add_argument(
+        "--profile",
+        help=(
+            "versioned transmitter impairment JSON; defaults to the built-in "
+            "qpsk_nominal_v1 profile"
+        ),
+    )
+    parser.add_argument(
         "--out", default="datasets/tx_fingerprint/formal_2048_600scene.h5"
     )
     args = parser.parse_args()
@@ -156,6 +161,11 @@ def main() -> None:
     )
 
     k_values = [float(v) for v in args.k_dbs.split(",") if v.strip()]
+    if k_values != [0.0, 6.0, 12.0]:
+        raise SystemExit(
+            "the published contract supports exactly Rician K=0,6,12 dB; "
+            "custom K values require a new contract version"
+        )
     specs = condition_specs(k_values)
     masks = build_detection_masks()
     n_scenes = args.scenes
@@ -177,7 +187,8 @@ def main() -> None:
     taps_out = np.zeros((n_scenes, args.taps), dtype=np.complex64)
     los_phase_out = np.empty(n_scenes, dtype=np.float32)
 
-    tx = transmitter_profile()
+    profile = transmitter_profile(args.profile)
+    tx = to_impairment_profile(profile["impairments"])
     cursor = 0
     print(
         f"{n_scenes} scenes x {n_conditions} conditions x {n_variants} variants "
@@ -291,6 +302,8 @@ def main() -> None:
         handle.attrs["constellation_bins"] = 128
         handle.attrs["constellation_range"] = [-1.5, 1.5]
         handle.attrs["rng_seed"] = args.seed
+        handle.attrs["profile_id"] = profile["profile_id"]
+        handle.attrs["profile_sha256"] = profile["profile_sha256"]
 
     meta = {
         "inputs": vars(args),
@@ -306,9 +319,7 @@ def main() -> None:
         "condition_specs": specs,
         "features": list(FEATURES),
         "variants": [name for name, _ in masks],
-        "transmitter": {
-            field: float(getattr(tx, field)) for field in tx.__dataclass_fields__
-        },
+        "transmitter_profile": profile_metadata(profile),
         "receiver": None,
         "channel": {
             "delay_spread_us": args.tau_rms_us,

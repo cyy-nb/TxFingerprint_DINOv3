@@ -67,18 +67,32 @@ def load_sources(paths: list[Path]) -> tuple[dict, dict]:
                 raise SystemExit(f"condition {condition} supplied twice")
             conditions[condition] = entry
 
+    profile = {}
     first = dict(protocols[0]) if protocols else {}
+    for key in ("profile_id", "profile_sha256"):
+        profile[key] = first.get(key)
     first.pop("conditions", None)
+    for key in ("profile_id", "profile_sha256"):
+        first.pop(key, None)
     for other in protocols[1:]:
         candidate = dict(other)
         candidate.pop("conditions", None)
+        for key in ("profile_id", "profile_sha256"):
+            candidate.pop(key, None)
         if candidate != first:
             raise SystemExit("protocols differ across inputs; refusing to merge")
+    for key in ("profile_id", "profile_sha256"):
+        values = {protocol.get(key) for protocol in protocols}
+        if len(values) > 1:
+            raise SystemExit(
+                f"{key} differs across inputs; refusing to mix transmitter profiles"
+            )
 
     combined = {
         "conditions": conditions,
         "protocol": {
             **first,
+            **profile,
             "conditions": list(conditions),
             "source_files": [path.name for path in paths],
         },
@@ -95,6 +109,7 @@ def markdown(combined: dict, spec: dict) -> str:
         "# 发射机指纹检测结果",
         "",
         f"条件数：{len(order)}；每个条件覆盖 {len(spec['features'])} 种指纹。",
+        f"发射机剖面：{combined['protocol'].get('profile_id') or 'legacy/unspecified'}。",
         "阈值为验证集负样本在目标虚警率下的分位点，测试集只评估一次。",
         "",
         "## 逐指纹指标",
