@@ -127,6 +127,8 @@ python skills/rf-report/scripts/report.py work/smoke/awgn.json --out-dir work/sm
 
 The full cache is about 118 GiB and takes hours. Exact commands, smoke-test
 expectations, and verification steps are in [docs/REPRODUCING.md](docs/REPRODUCING.md).
+For a machine that has never seen this project, including skill installation and
+per-stage setup, follow [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
 ## Reusable skills
 
