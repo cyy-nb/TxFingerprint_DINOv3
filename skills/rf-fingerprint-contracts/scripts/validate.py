@@ -48,6 +48,16 @@ def check_dataset(path: Path, contract: dict) -> list[str]:
         for name in contract["dataset"]["required_attrs"]:
             if name not in handle.attrs:
                 errors.append(f"missing attribute: {name}")
+
+        # Provenance format checks do not depend on the rest of the schema, so
+        # report malformed metadata even when another required field is absent.
+        if "source_pool_sha256" in handle.attrs:
+            digest = str(handle.attrs["source_pool_sha256"])
+            if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+                errors.append(
+                    "source_pool_sha256 must be 64 lowercase hexadecimal characters"
+                )
+
         if errors:
             return errors
 

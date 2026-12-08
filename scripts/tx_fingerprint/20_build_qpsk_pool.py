@@ -1,10 +1,13 @@
-"""Expand the QPSK source pool without reusing existing waveforms.
+"""Build a deterministic QPSK source pool.
 
 The 600-scene dataset shipped with only 600 unique base waveforms. Drawing
 3000 scenes from that pool would repeat every waveform five times, so a model
 could memorise waveform-specific structure instead of transmitter impairment
-structure. This script keeps the original 600 waveforms and generates 2400 new
-QPSK waveforms with TorchSig's own SRRC modulator, using deterministic seeds.
+structure. By default this script keeps the original 600 waveforms and extends
+them with TorchSig's own SRRC modulator, using deterministic seeds.
+
+Custom experiments can use ``--fresh`` to generate every waveform from the
+requested seed instead of carrying over the committed 600-waveform pool.
 
 TorchSig 2.2 cannot be imported as a package in this environment: its top-level
 import stalls. Its DSP and constellation-map modules do not import the package
@@ -20,6 +23,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import h5py
@@ -110,33 +114,55 @@ def check_pool(iq: np.ndarray, expected_power: float = 1.0) -> dict:
     return summary
 
 
+def waveform_digest(iq: np.ndarray) -> str:
+    return sha256(np.ascontiguousarray(iq).tobytes(order="C")).hexdigest()
+
+
+def fresh_seed_namespace(seed: int) -> int:
+    """Derive a reproducible stream that cannot collide with pool extension."""
+    digest = sha256(f"rf-signal-synthesis/fresh/{seed}".encode("ascii")).digest()
+    return int.from_bytes(digest[:8], "little")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--base",
         default="datasets/tx_fingerprint/source_qpsk_iq_len4096.h5",
-        help="existing source pool; its waveforms are retained unchanged",
+        help=(
+            "existing source pool whose waveforms are retained unchanged; "
+            "ignored with --fresh"
+        ),
     )
     parser.add_argument("--count", type=int, default=3000)
     parser.add_argument("--length", type=int, default=4096)
     parser.add_argument("--seed", type=int, default=20261128)
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="generate all ``--count`` waveforms from --seed without a base pool",
+    )
     parser.add_argument(
         "--out",
         default="datasets/tx_fingerprint/source_qpsk_iq_len4096_3000.h5",
     )
     args = parser.parse_args()
 
-    base_path = _ROOT / args.base
-    with h5py.File(base_path, "r") as handle:
-        base = np.asarray(handle["iq"][:, : args.length], dtype=np.complex64)
+    base_path = None if args.fresh else _ROOT / args.base
+    if base_path is None:
+        base = np.empty((0, args.length), dtype=np.complex64)
+    else:
+        with h5py.File(base_path, "r") as handle:
+            base = np.asarray(handle["iq"][:, : args.length], dtype=np.complex64)
     base = base / np.sqrt(
         np.mean(np.abs(base) ** 2, axis=1, keepdims=True)
-    )
+    ) if len(base) else base
 
     needed = args.count - len(base)
     if needed < 0:
         raise SystemExit(
-            f"base pool already has {len(base)} waveforms, more than {args.count}"
+            f"base pool already has {len(base)} waveforms, more than {args.count}; "
+            "pass --fresh to generate an independent pool"
         )
 
     dsp = load_torchsig_module(
@@ -170,8 +196,9 @@ def main() -> None:
         return np.asarray(output, dtype=np.complex64)
 
     generated = np.empty((needed, args.length), dtype=np.complex64)
+    stream_seed = fresh_seed_namespace(args.seed) if args.fresh else args.seed
     for index in range(needed):
-        rng = np.random.default_rng(args.seed + 1_000_003 * index)
+        rng = np.random.default_rng(stream_seed + 1_000_003 * index)
         waveform = modulate(rng)
         waveform = waveform / np.sqrt(np.mean(np.abs(waveform) ** 2))
         generated[index] = waveform.astype(np.complex64)
@@ -200,16 +227,27 @@ def main() -> None:
         handle.attrs["pulse_shape"] = "srrc"
         handle.attrs["alpha_rolloff"] = ALPHA
         handle.attrs["num_samples"] = len(pool)
+        handle.attrs["generation_mode"] = (
+            "fresh" if args.fresh else "extend"
+        )
+        handle.attrs["source_pool"] = (
+            str(base_path.relative_to(_ROOT)) if base_path is not None else ""
+        )
         handle.attrs["retained_original"] = len(base)
         handle.attrs["generated_new"] = needed
         handle.attrs["rng_seed"] = args.seed
+        handle.attrs["waveform_stream_seed"] = stream_seed
         handle.attrs["generator"] = (
             "torchsig.utils.dsp + constellation_maps (constellation_modulator recipe)"
         )
 
     metadata = {
-        "source": str(base_path.relative_to(_ROOT)),
+        "source": (
+            str(base_path.relative_to(_ROOT)) if base_path is not None else None
+        ),
+        "generation_mode": "fresh" if args.fresh else "extend",
         "output": str(out.relative_to(_ROOT)),
+        "waveform_sha256": waveform_digest(pool),
         "retained_original": int(len(base)),
         "generated_new": int(needed),
         "modulation": "qpsk",
@@ -218,7 +256,12 @@ def main() -> None:
         "sample_rate_hz": SAMPLE_RATE,
         "symbol_rate_hz": SYMBOL_RATE,
         "rng_seed": args.seed,
-        "seed_rule": "numpy.default_rng(seed + 1000003 * index)",
+        "waveform_stream_seed": stream_seed,
+        "seed_rule": (
+            "numpy.default_rng(fresh_seed_namespace(seed) + 1000003 * index)"
+            if args.fresh
+            else "numpy.default_rng(seed + 1000003 * index)"
+        ),
         "checks": summary,
     }
     out.with_suffix(".json").write_text(

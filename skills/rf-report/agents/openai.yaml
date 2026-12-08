@@ -1,3 +1,4 @@
 interface:
   display_name: "RF Result Report"
   short_description: "Report fingerprint results"
+  default_prompt: "使用 $rf-report，结果文件为 [path]，输出目录为 [work/report]，热图指标为 [auc,pd]；先展示可改与固定项，确认后生成。"

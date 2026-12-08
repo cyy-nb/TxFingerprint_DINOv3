@@ -1,3 +1,4 @@
 interface:
   display_name: "RF Fingerprint Detection"
   short_description: "Detect transmitter fingerprints"
+  default_prompt: "使用 $rf-fingerprint-detect，数据集为 [path]，condition 为 [awgn]，缓存目录为 [work/token_cache]，检查点目录为 [work/checkpoints]，结果文件为 [work/awgn.json]；先展示可改与固定项，确认后执行。"

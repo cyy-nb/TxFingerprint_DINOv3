@@ -709,7 +709,7 @@ def _add_dinov3(doc) -> None:
     _add_text(
         doc,
         "使用本地权重 models/facebook/dinov3-vits16-pretrain-lvd1689m，模型为 ViT-S/16，"
-        "在 LVD-1689M 图像上预训练。本实验把它当作固定的视觉特征提取器：全部参数冻结，"
+        "权重由 LVD-1689M 自监督 ViT-7B 教师蒸馏得到。本实验把它当作固定的视觉特征提取器：全部参数冻结，"
         "不更新主干，也不在测试标签上做任何适配。输入 448 x 448、patch 大小 16，"
         "得到 28 x 28 的空间 patch 网格。",
         keep=True,
@@ -718,7 +718,7 @@ def _add_dinov3(doc) -> None:
         doc,
         ["项目", "设置"],
         [
-            ["模型", "DINOv3 ViT-S/16，LVD-1689M 预训练权重"],
+            ["模型", "DINOv3 ViT-S/16，LVD-1689M 自监督教师蒸馏权重"],
             ["隐藏维度", "384"],
             ["Transformer 层数 / 注意力头", "12 层 / 6 头"],
             ["patch 大小 / 输入尺寸", "16 / 448 x 448"],

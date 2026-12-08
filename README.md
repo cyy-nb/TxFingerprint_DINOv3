@@ -36,10 +36,14 @@ The six impairment types, seven paired variants, and five channel conditions are
 fixed experimental definitions. The strength of each impairment can be changed
 with a versioned profile without touching the downstream skills:
 
+Start a custom run from
+`configs/transmitter_profiles/qpsk_custom_template.json`, give the copied file a
+new `profile_id`, and change the impairment strengths you want to test.
+
 ```powershell
 python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 200 `
-  --profile configs/transmitter_profiles/qpsk_cfo_2x_v1.json `
-  --dataset work/cfo2x/cfo2x.h5
+  --profile configs/transmitter_profiles/qpsk_custom_v1.json `
+  --dataset work/custom/custom.h5
 ```
 
 Omitting `--profile` uses `qpsk_nominal_v1`, which is numerically identical to
@@ -74,8 +78,24 @@ git clone https://github.com/cyy-nb/TxFingerprint_DINOv3.git
 cd TxFingerprint_DINOv3
 conda env create -f environment.yml
 conda activate txfp_dinov3
-pip install -e . --no-deps
+pip install -e .
 ```
+
+Dependencies are split by pipeline stage, so you only install what you use.
+From the repository root, with the environment active:
+
+```powershell
+pip install -e ".[synth]"    # rf-signal-synthesis (adds torchsig)
+pip install -e .             # rf-iq-imaging and rf-report (core only)
+pip install -e ".[detect]"   # rf-fingerprint-detect (adds huggingface-hub)
+pip install -e ".[report]"   # Word report export (adds python-docx)
+pip install -e ".[full]"     # everything, matches environment.lock.yml
+```
+
+`environment.yml` already installs the full set, so the stage extras matter when
+you build a smaller environment yourself. Run
+`python scripts/common/check_environment.py` to list versions, missing packages,
+weights, and data; it exits non-zero if anything required is absent.
 
 The DINOv3 checkpoint is gated. Accept its license on Hugging Face, then
 download it into the expected local directory:
@@ -84,6 +104,10 @@ download it into the expected local directory:
 hf auth login
 python scripts/common/download_backbone.py
 ```
+
+Datasets and token caches are not committed to Git. Regenerate the dataset with
+`rf-signal-synthesis`; the detector writes its own token cache. A 3000-scene
+five-condition cache is roughly 118 GiB, so plan the target volume first.
 
 Run a 20-scene interface check without touching the formal checkpoints:
 

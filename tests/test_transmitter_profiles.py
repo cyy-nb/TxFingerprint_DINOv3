@@ -30,14 +30,24 @@ class TransmitterProfileTests(unittest.TestCase):
         self.assertEqual(payload["impairments"], DEFAULT_IMPAIRMENTS)
 
     def test_profile_can_change_values_without_changing_schema(self) -> None:
-        profile = load_profile(
-            ROOT / "configs/transmitter_profiles/qpsk_cfo_2x_v1.json"
-        )
-        metadata = profile_metadata(profile)
-        self.assertEqual(metadata["profile_id"], "qpsk_cfo_2x_v1")
-        self.assertEqual(metadata["transmitter"]["carrier_frequency_offset_hz"], 126.0)
-        self.assertEqual(len(metadata["transmitter"]), 9)
-        self.assertEqual(len(profile["profile_sha256"]), 64)
+        with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
+            path = Path(temporary) / "custom.json"
+            values = dict(DEFAULT_IMPAIRMENTS)
+            values["carrier_frequency_offset_hz"] = 126.0
+            path.write_text(
+                json.dumps(
+                    {"profile_id": "qpsk_custom_test_v1", "impairments": values}
+                ),
+                encoding="utf-8",
+            )
+            profile = load_profile(path)
+            metadata = profile_metadata(profile)
+            self.assertEqual(metadata["profile_id"], "qpsk_custom_test_v1")
+            self.assertEqual(
+                metadata["transmitter"]["carrier_frequency_offset_hz"], 126.0
+            )
+            self.assertEqual(len(metadata["transmitter"]), 9)
+            self.assertEqual(len(profile["profile_sha256"]), 64)
 
     def test_profile_rejects_extra_or_missing_keys(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
@@ -64,10 +74,20 @@ class TransmitterProfileTests(unittest.TestCase):
         nominal = load_profile(
             ROOT / "configs/transmitter_profiles/qpsk_nominal_v1.json"
         )
-        changed = load_profile(
-            ROOT / "configs/transmitter_profiles/qpsk_cfo_2x_v1.json"
-        )
-        self.assertNotEqual(nominal["profile_sha256"], changed["profile_sha256"])
+        with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
+            path = Path(temporary) / "custom.json"
+            values = dict(DEFAULT_IMPAIRMENTS)
+            values["carrier_frequency_offset_hz"] = 126.0
+            path.write_text(
+                json.dumps(
+                    {"profile_id": "qpsk_custom_test_v1", "impairments": values}
+                ),
+                encoding="utf-8",
+            )
+            changed = load_profile(path)
+            self.assertNotEqual(
+                nominal["profile_sha256"], changed["profile_sha256"]
+            )
 
 
 if __name__ == "__main__":

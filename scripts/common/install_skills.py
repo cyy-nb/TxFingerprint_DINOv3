@@ -106,7 +106,15 @@ def main() -> int:
 
     if blocked:
         return 1
-    print("skills ready; set RFFI_PROJECT_ROOT when the project is outside the skill tree")
+    if args.dry_run:
+        return 0
+    print("skills ready.")
+    print("The installed copies cannot see this checkout by walking upward.")
+    print(f"Set RFFI_PROJECT_ROOT={PROJECT_ROOT} in the environment Codex runs in:")
+    if os.name == "nt":
+        print(f'  $env:RFFI_PROJECT_ROOT = "{PROJECT_ROOT}"')
+    else:
+        print(f"  export RFFI_PROJECT_ROOT={PROJECT_ROOT}")
     return 0
 
 

@@ -11,13 +11,60 @@ Shared dependency for the four pipeline skills. It owns the single definition of
 feature names, channel names, variant naming, and artifact schemas, so the stages
 never drift apart.
 
+## 前置条件
+
+This skill is self-contained for contract checks: it reads `contracts.json` from
+its own directory and needs only `numpy`.
+
+- Install the five sibling skills together so the other stages can find
+  `contracts.json`. `scripts/common/install_skills.py` copies this directory
+  automatically whenever anything else is selected.
+- Keep `contracts.json` in step with the repository. If the canonical contract
+  moves, reinstall the skills rather than editing the installed copy.
+
+## 快速开始
+
+复制下面的请求，只替换方括号中的值。执行前先展示参数摘要和固定项。
+
+```text
+使用 $rf-fingerprint-contracts 校验产物。
+
+请先展示可改参数和固定规则，等我确认后再执行。
+产物类型：[dataset]
+产物路径：[datasets/tx_fingerprint/token_2048_3000scene.h5]
+
+请先展示校验结果；只有退出码为 0 才继续后续处理。
+```
+
+For a token cache, use type `cache`, confirm the condition, and point
+`产物路径` at the cache directory. Full cache coverage requires `--data`.
+
+## 可以自定义
+
+| 设置 | 默认值 | 说明 |
+| --- | --- | --- |
+| artifact type | required | `dataset`, `cache`, or `result`. |
+| artifact path | required | HDF5 file, token-cache directory, or result JSON. |
+| `--condition` | none | Required for `cache`; one of the five contract conditions. |
+| `--data` | none | Optional for `cache`; enables row-coverage and pairing checks. Use it for reported runs. |
+
+## 不能自定义
+
+- The source of truth is `contracts.json`. Do not copy constant lists into
+  stage scripts or edit them in one stage.
+- Feature order, channel order, variant names, required fields, token shape, and
+  dtype are canonical.
+- Do not weaken checks or accept partial artifacts for reported results.
+- A profile may change only impairment strengths. Feature names, variant names,
+  channel conditions, and artifact schemas require a new contract version.
+
 ## When to use
 
 Use before running any stage that consumes an existing artifact, and after
 producing a new one. This skill also settles questions such as "which channel
 order is correct" or "is this variant name truncated".
 
-## Validate
+## 命令
 
 ```bash
 python skills/rf-fingerprint-contracts/scripts/validate.py dataset <data.h5>

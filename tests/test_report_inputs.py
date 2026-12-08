@@ -64,7 +64,7 @@ class ReportInputTests(unittest.TestCase):
         report = load_module("rf_report_profile_guard", "../../skills/rf-report/scripts/report.py")
         with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
             directory = Path(temporary)
-            for name, profile in (("a.json", "qpsk_nominal_v1"), ("b.json", "qpsk_cfo_2x_v1")):
+            for name, profile in (("a.json", "qpsk_nominal_v1"), ("b.json", "qpsk_custom_test_v1")):
                 (directory / name).write_text(
                     json.dumps(
                         {
@@ -88,7 +88,7 @@ class ReportInputTests(unittest.TestCase):
                     {
                         "conditions": {},
                         "protocol": {
-                            "profile_id": "qpsk_cfo_2x_v1",
+                            "profile_id": "qpsk_custom_test_v1",
                             "profile_sha256": "a" * 64,
                         },
                     }
@@ -96,7 +96,7 @@ class ReportInputTests(unittest.TestCase):
                 encoding="utf-8",
             )
             combined, _ = report.load_sources([path])
-            self.assertEqual(combined["protocol"]["profile_id"], "qpsk_cfo_2x_v1")
+            self.assertEqual(combined["protocol"]["profile_id"], "qpsk_custom_test_v1")
             self.assertEqual(combined["protocol"]["profile_sha256"], "a" * 64)
 
 

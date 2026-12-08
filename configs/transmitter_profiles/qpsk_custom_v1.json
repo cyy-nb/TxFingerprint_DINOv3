@@ -1,0 +1,14 @@
+{
+  "profile_id": "qpsk_custom_v1",
+  "description": "Custom single-transmitter impairment profile for the 20-scene dataset.",
+  "impairments": {
+    "iq_amplitude_db": 1.0,
+    "iq_phase_deg": 3.5,
+    "dc_offset_db": -22.5,
+    "dc_offset_phase_rad": 2.25,
+    "phase_noise_deg": 6.0,
+    "carrier_frequency_offset_hz": 69.0,
+    "pa_backoff_db": 2.5,
+    "am_pm_deg": 1.0
+  }
+}

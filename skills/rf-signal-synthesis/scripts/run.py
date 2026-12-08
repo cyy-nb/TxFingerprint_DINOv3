@@ -12,6 +12,7 @@ import argparse
 import os
 import subprocess
 import sys
+from hashlib import sha256
 from pathlib import Path
 
 
@@ -67,18 +68,80 @@ def pool_rows(path: Path) -> int:
         return int(handle["iq"].shape[0])
 
 
+def pool_digest(path: Path) -> str:
+    """Hash the waveform matrix so reuse cannot silently pick up another pool."""
+    import h5py
+
+    digest = sha256()
+    with h5py.File(path, "r") as handle:
+        iq = handle["iq"]
+        for start in range(0, iq.shape[0], 128):
+            digest.update(iq[start : start + 128].tobytes(order="C"))
+    return digest.hexdigest()
+
+
+def require_pool(path: Path, scenes: int) -> None:
+    if not path.is_file():
+        raise SystemExit(
+            f"source pool missing: {path}; run stage 'pool' first "
+            "(use --fresh for an independent custom pool)"
+        )
+    rows = pool_rows(path)
+    if rows < scenes:
+        raise SystemExit(
+            f"source pool has {rows} unique waveforms but {scenes} scenes were "
+            "requested; build a larger pool with stage 'pool' or reduce --scenes"
+        )
+
+
+def pool_provenance(path: Path) -> str | None:
+    import h5py
+    import json
+
+    digest = pool_digest(path)
+    sidecar = path.with_suffix(".json")
+    if not sidecar.is_file():
+        return digest
+
+    try:
+        metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise SystemExit(f"cannot read source pool metadata {sidecar}: {exc}") from exc
+    recorded = metadata.get("waveform_sha256")
+    if recorded is not None and recorded != digest:
+        raise SystemExit(
+            f"source pool checksum does not match {sidecar}; rebuild the pool"
+        )
+    return digest
+
+
 def build_pool(args) -> None:
     pool = resolve(args.pool)
-    if pool.exists() and pool_rows(pool) >= args.scenes and not args.force:
-        print(f"reusing source pool {pool} ({pool_rows(pool)} waveforms)")
+    wanted = args.pool_scenes if args.pool_scenes is not None else args.scenes
+    if pool.exists() and not args.force:
+        rows = pool_rows(pool)
+        if rows != wanted:
+            raise SystemExit(
+                f"source pool {pool} has {rows} waveforms, requested {wanted}; "
+                "pass --pool-scenes to accept that capacity, choose another "
+                "--pool, or add --force to rebuild"
+            )
+        print(f"reusing source pool {pool} ({rows} waveforms)")
+        pool_provenance(pool)
         return
+    if pool.exists() and args.force:
+        print(f"rebuilding source pool {pool} with {wanted} waveforms")
     run(
         TX / "20_build_qpsk_pool.py",
         [
-            "--base",
-            str(resolve(args.base_pool)),
+            *(
+                []
+                if args.fresh
+                else ["--base", str(resolve(args.base_pool))]
+            ),
+            *(["--fresh"] if args.fresh else []),
             "--count",
-            str(args.scenes),
+            str(wanted),
             "--length",
             "4096",
             "--seed",
@@ -87,10 +150,14 @@ def build_pool(args) -> None:
             str(resolve(args.pool)),
         ],
     )
+    pool_provenance(pool)
 
 
 def build_dataset(args) -> None:
     dataset = resolve(args.dataset)
+    pool = resolve(args.pool)
+    require_pool(pool, args.scenes)
+    source_digest = pool_provenance(pool)
     if dataset.exists() and not args.force:
         print(f"reusing dataset {dataset}; pass --force to regenerate")
     else:
@@ -98,7 +165,7 @@ def build_dataset(args) -> None:
             TX / "01_generate_dataset.py",
             [
                 "--clean",
-                str(resolve(args.pool)),
+                str(pool),
                 "--length",
                 str(args.length),
                 "--scenes",
@@ -112,6 +179,11 @@ def build_dataset(args) -> None:
                 "--k-dbs",
                 args.k_dbs,
                 *(["--profile", str(resolve(args.profile))] if args.profile else []),
+                *(
+                    ["--source-pool-sha256", source_digest]
+                    if source_digest is not None
+                    else []
+                ),
                 "--seed",
                 str(args.dataset_seed),
                 "--out",
@@ -150,6 +222,14 @@ def main() -> int:
         "--pool", default="datasets/tx_fingerprint/source_qpsk_iq_len4096_3000.h5"
     )
     parser.add_argument(
+        "--pool-scenes",
+        type=int,
+        help=(
+            "required pool capacity; defaults to --scenes when building or "
+            "reusing a pool"
+        ),
+    )
+    parser.add_argument(
         "--dataset", default="datasets/tx_fingerprint/token_2048_3000scene.h5"
     )
     parser.add_argument("--scenes", type=int, default=3000)
@@ -168,9 +248,16 @@ def main() -> int:
         "--profile",
         help="versioned transmitter impairment JSON; omit for qpsk_nominal_v1",
     )
+    parser.add_argument(
+        "--fresh",
+        action="store_true",
+        help="build an independent pool instead of extending --base-pool",
+    )
     parser.add_argument("--force", action="store_true", help="overwrite existing artifacts")
     args = parser.parse_args()
     validate_k_dbs(args.k_dbs)
+    if args.pool_scenes is not None and args.pool_scenes < args.scenes:
+        raise SystemExit("--pool-scenes must be at least --scenes")
 
     if args.stage in ("pool", "all"):
         build_pool(args)

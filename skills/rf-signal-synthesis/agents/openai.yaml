@@ -1,3 +1,4 @@
 interface:
   display_name: "RF Signal Synthesis"
   short_description: "Generate paired RF fingerprint data"
+  default_prompt: "使用 $rf-signal-synthesis 展示完整参数模板；先让我确认 8 项指纹强度（可沿用 nominal 或自定义），再按 dataset、20 个场景生成到 work/custom/custom.h5。"

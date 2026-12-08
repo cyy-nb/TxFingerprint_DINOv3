@@ -1,3 +1,4 @@
 interface:
   display_name: "RF IQ Imaging"
   short_description: "Render IQ to fixed-scale images"
+  default_prompt: "使用 $rf-iq-imaging，输入文件为 [path]，condition 为 [awgn]，rows 为 [0 1 2]，representation 为 [constellation_iq]；先展示可改与固定项，确认后再导出。"

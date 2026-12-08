@@ -125,6 +125,10 @@ def main() -> None:
         ),
     )
     parser.add_argument(
+        "--source-pool-sha256",
+        help="optional SHA-256 of the source waveform matrix, recorded for provenance",
+    )
+    parser.add_argument(
         "--out", default="datasets/tx_fingerprint/formal_2048_600scene.h5"
     )
     args = parser.parse_args()
@@ -304,6 +308,8 @@ def main() -> None:
         handle.attrs["rng_seed"] = args.seed
         handle.attrs["profile_id"] = profile["profile_id"]
         handle.attrs["profile_sha256"] = profile["profile_sha256"]
+        if args.source_pool_sha256:
+            handle.attrs["source_pool_sha256"] = args.source_pool_sha256
 
     meta = {
         "inputs": vars(args),
@@ -320,6 +326,11 @@ def main() -> None:
         "features": list(FEATURES),
         "variants": [name for name, _ in masks],
         "transmitter_profile": profile_metadata(profile),
+        "source_pool": {
+            "path": str(clean_path),
+            "waveforms": int(len(clean)),
+            "sha256": args.source_pool_sha256,
+        },
         "receiver": None,
         "channel": {
             "delay_spread_us": args.tau_rms_us,

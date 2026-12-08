@@ -1,3 +1,4 @@
 interface:
   display_name: "RF Fingerprint Contracts"
   short_description: "Validate RF fingerprint artifacts"
+  default_prompt: "使用 $rf-fingerprint-contracts，产物类型为 [dataset]，产物路径为 [path]；先展示可改与固定项，确认后校验。"

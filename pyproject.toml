@@ -27,12 +27,28 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+
+# One extra per pipeline stage. Install only the stage you need:
+#   pip install -e ".[synth]"    rf-signal-synthesis
+#   pip install -e .             rf-iq-imaging (core only)
+#   pip install -e ".[detect]"   rf-fingerprint-detect
+#   pip install -e ".[report]"   rf-report document export
+synth = [
+  "torchsig==2.2.0",
+]
+detect = [
+  "huggingface-hub>=0.34",
+]
+report = [
+  "python-docx>=1.1",
+]
+# Union of the stage extras, kept for existing workflows and the lock file.
 full = [
   "numba",
   "soundfile",
   "lightning",
   "torchsig==2.2.0",
-  "python-docx",
+  "python-docx>=1.1",
   "huggingface-hub>=0.34",
 ]
 
