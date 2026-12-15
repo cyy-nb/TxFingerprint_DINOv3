@@ -7,6 +7,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts" / "tx_fingerprint"
@@ -21,6 +22,65 @@ def load_module(name: str, filename: str):
 
 
 class ReportInputTests(unittest.TestCase):
+    def test_line_chart_preserves_metric_values_and_contract_order(self) -> None:
+        report = load_module("rf_report_line_chart", "../../skills/rf-report/scripts/report.py")
+        combined, spec = report.load_sources([ROOT / "results/tx_fingerprint/token_cross_attention/all_channels.json"])
+        import matplotlib
+
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
+            for conditions in (("awgn",), tuple(reversed(spec["conditions"]))):
+                with self.subTest(conditions=conditions):
+                    subset = {**combined, "conditions": {name: combined["conditions"][name] for name in conditions}}
+                    original = json.dumps(subset)
+                    output = Path(temporary) / "line_chart.png"
+                    with patch.object(plt, "close"):
+                        report.line_chart(subset, spec, output)
+                        figure = plt.gcf()
+                    try:
+                        order = [name for name in spec["conditions"] if name in conditions]
+                        self.assertEqual(len(figure.axes), 3)
+                        for axis, metric in zip(figure.axes, ("auc", "pd", "pfa")):
+                            self.assertEqual(len(axis.lines), len(order))
+                            for line, condition in zip(axis.lines, order):
+                                self.assertEqual(line.get_label(), spec["condition_labels"][condition])
+                                self.assertEqual(
+                                    list(line.get_ydata()),
+                                    [subset["conditions"][condition]["features"][feature][metric] for feature in spec["features"]],
+                                )
+                        self.assertEqual(
+                            [tick.get_text() for tick in figure.axes[-1].get_xticklabels()],
+                            [spec["feature_labels"][feature] for feature in spec["features"]],
+                        )
+                    finally:
+                        plt.close(figure)
+                    with Image.open(output) as image:
+                        image.load()
+                        self.assertEqual(image.format, "PNG")
+                        self.assertGreaterEqual(image.width, 1000)
+                        self.assertGreaterEqual(image.height, 1000)
+                    self.assertEqual(json.dumps(subset), original)
+
+    def test_report_entrypoint_embeds_chart_when_heatmaps_are_limited(self) -> None:
+        report = load_module("rf_report_line_chart_main", "../../skills/rf-report/scripts/report.py")
+        source = ROOT / "results/tx_fingerprint/token_cross_attention/all_channels.json"
+        with tempfile.TemporaryDirectory(dir=ROOT / "work") as temporary:
+            directory = Path(temporary)
+            arguments = [str(Path(report.__file__)), str(source), "--out-dir", str(directory), "--metrics", "auc"]
+            with patch("sys.argv", arguments):
+                self.assertEqual(report.main(), 0)
+            self.assertTrue((directory / "auc_heatmap.png").is_file())
+            self.assertFalse((directory / "pd_heatmap.png").exists())
+            self.assertTrue((directory / "line_chart.png").is_file())
+            markdown = (directory / "report.md").read_text(encoding="utf-8")
+            self.assertIn("![各信道的 AUC、检测率和实测虚警率折线图](line_chart.png)", markdown)
+            self.assertIn("实测 PFA", markdown)
+            result = json.loads((directory / "combined.json").read_text(encoding="utf-8"))
+            self.assertEqual(result["conditions"], json.loads(source.read_text(encoding="utf-8"))["conditions"])
+
     def test_default_report_reads_token_main_experiment(self) -> None:
         builder = load_module("tx_token_report_test", "26_build_token_report.py")
         self.assertEqual(

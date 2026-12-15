@@ -1,18 +1,30 @@
 # RF Fingerprint Skills
 
-Four composable stages plus one shared contract. Each stage reads and writes files,
-so it can run alone or be chained; no stage imports another's internals.
+Four composable stages, one shared contract, and one fixed DAG orchestrator. Each
+stage reads and writes files, so it can run alone or be chained; no stage imports
+another's internals.
 
 ```text
 rf-signal-synthesis  ->  dataset.h5
 rf-iq-imaging        ->  PNG previews / 448x448 tensors
 rf-fingerprint-detect ->  token cache + result.json
 rf-report            ->  markdown + heatmaps
+rf-fingerprint-pipeline -> one fixed end-to-end run with an evidence manifest
+rf-fingerprint-agent-console -> local web planner/executor with approval gates
 ```
 
 `rf-fingerprint-contracts` is a dependency, not a business stage. It holds the
 single definition of feature names, channel names, variant naming, and artifact
 schemas, and validates each handoff.
+
+`rf-fingerprint-pipeline` is the Codex-harness orchestration skill. It calls the
+five skills above in a fixed order and writes `run_manifest.json` plus
+`execution_summary.md`. It does not replace the individual skills.
+
+`research-agent-brief` is the reusable meta-skill for defining a research agent
+before building it. It enforces one-question elicitation, professional rewriting,
+an explicit decision and evidence contract, and engineering/scientific boundary
+separation.
 
 ## Locating the project
 
@@ -85,6 +97,16 @@ python skills/rf-iq-imaging/scripts/render.py check --data datasets/tx_fingerpri
 python skills/rf-fingerprint-detect/scripts/run.py all
 python skills/rf-report/scripts/report.py results/tx_fingerprint/token_cross_attention/all_channels.json --out-dir results/skill_report
 ```
+
+## Whole experiment
+
+```powershell
+pip install -e ".[full]"
+conda run -n txfp_dinov3 python skills/rf-fingerprint-pipeline/scripts/run.py --preset smoke
+```
+
+Use `--preset formal` only after confirming the roughly 118 GiB token-cache
+requirement. Both presets write under `output/codex_pipeline/<run_id>/`.
 
 ## Verify a handoff
 

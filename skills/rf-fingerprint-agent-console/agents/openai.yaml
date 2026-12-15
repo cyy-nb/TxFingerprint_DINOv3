@@ -1,0 +1,4 @@
+interface:
+  display_name: "RF Fingerprint Agent Console"
+  short_description: "Operate the local RF fingerprint web agent"
+  default_prompt: "使用 $rf-fingerprint-agent-console 启动本地控制台。先用固定 DAG 生成计划并展示命令、run root 和 blockers；只有我勾选确认后才执行，formal 需要第二次高成本确认。"

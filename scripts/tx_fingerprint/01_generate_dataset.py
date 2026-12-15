@@ -1,4 +1,4 @@
-"""Generate stage-A transmitter fingerprint data across channel conditions.
+"""Generate transmitter fingerprint data across channel conditions.
 
 Stage A asks a physical question: can each transmitter impairment still be
 observed after a channel? It deliberately contains no receiver model.
@@ -72,9 +72,7 @@ def condition_specs(k_values: list[float]) -> list[dict]:
     return specs
 
 
-def channel_taps(
-    spec: dict, rayleigh_taps: np.ndarray, los_phase: float
-) -> np.ndarray | None:
+def channel_taps(spec: dict, rayleigh_taps: np.ndarray, los_phase: float) -> np.ndarray | None:
     if spec["channel"] == "awgn":
         return None
     if spec["channel"] == "rayleigh":
@@ -108,7 +106,11 @@ def main() -> None:
     parser.add_argument(
         "--clean",
         default="datasets/tx_fingerprint/source_qpsk_iq_len4096.h5",
-        help="clean QPSK pool; QPSK is required for observable IQ imbalance",
+        help="clean modulated source pool; its modulation is recorded in the dataset",
+    )
+    parser.add_argument(
+        "--modulation",
+        help="optional expected modulation; rejects a source pool generated with another modulation",
     )
     parser.add_argument("--length", type=int, default=2048)
     parser.add_argument("--scenes", type=int, default=120)
@@ -119,37 +121,33 @@ def main() -> None:
     parser.add_argument("--seed", type=int, default=20261122)
     parser.add_argument(
         "--profile",
-        help=(
-            "versioned transmitter impairment JSON; defaults to the built-in "
-            "qpsk_nominal_v1 profile"
-        ),
+        help=("versioned transmitter impairment JSON; defaults to the built-in qpsk_nominal_v1 profile"),
     )
     parser.add_argument(
         "--source-pool-sha256",
         help="optional SHA-256 of the source waveform matrix, recorded for provenance",
     )
-    parser.add_argument(
-        "--out", default="datasets/tx_fingerprint/formal_2048_600scene.h5"
-    )
+    parser.add_argument("--out", default="datasets/tx_fingerprint/formal_2048_600scene.h5")
     args = parser.parse_args()
 
     clean_path = Path(args.clean)
     if not clean_path.exists():
-        raise SystemExit(f"clean QPSK pool missing: {clean_path}")
+        raise SystemExit(f"clean source pool missing: {clean_path}")
 
     with h5py.File(clean_path, "r") as handle:
         clean = np.asarray(handle["iq"], dtype=np.complex64)
+        pool_modulation = str(handle.attrs.get("modulation", "qpsk")).lower()
+        if args.modulation is not None and args.modulation.lower() != pool_modulation:
+            raise SystemExit(
+                f"source pool modulation is {pool_modulation!r}, but --modulation requested {args.modulation!r}"
+            )
     if clean.shape[1] < args.length:
-        raise SystemExit(
-            f"clean pool has {clean.shape[1]} samples, requested {args.length}"
-        )
+        raise SystemExit(f"clean pool has {clean.shape[1]} samples, requested {args.length}")
     clean = clean[:, : args.length]
     clean = clean / np.sqrt(np.mean(np.abs(clean) ** 2, axis=1, keepdims=True))
     clean = clean.astype(np.complex64)
     if args.scenes > len(clean):
-        raise SystemExit(
-            f"requested {args.scenes} scenes but only {len(clean)} base waveforms exist"
-        )
+        raise SystemExit(f"requested {args.scenes} scenes but only {len(clean)} base waveforms exist")
 
     # Split by base waveform before drawing scenes. A base appears exactly once
     # in the whole file, so no waveform is shared across train/val/test.
@@ -167,8 +165,7 @@ def main() -> None:
     k_values = [float(v) for v in args.k_dbs.split(",") if v.strip()]
     if k_values != [0.0, 6.0, 12.0]:
         raise SystemExit(
-            "the published contract supports exactly Rician K=0,6,12 dB; "
-            "custom K values require a new contract version"
+            "the published contract supports exactly Rician K=0,6,12 dB; custom K values require a new contract version"
         )
     specs = condition_specs(k_values)
     masks = build_detection_masks()
@@ -194,15 +191,9 @@ def main() -> None:
     profile = transmitter_profile(args.profile)
     tx = to_impairment_profile(profile["impairments"])
     cursor = 0
-    print(
-        f"{n_scenes} scenes x {n_conditions} conditions x {n_variants} variants "
-        f"= {total} captures"
-    )
+    print(f"{n_scenes} scenes x {n_conditions} conditions x {n_variants} variants = {total} captures")
     print(f"conditions={[s['name'] for s in specs]}")
-    print(
-        f"snr={args.snr_db:g} dB tau_rms={args.tau_rms_us:g} us "
-        f"taps={args.taps} length={args.length}"
-    )
+    print(f"snr={args.snr_db:g} dB tau_rms={args.tau_rms_us:g} us taps={args.taps} length={args.length}")
 
     for scene in range(n_scenes):
         base_id = int(selected_bases[scene])
@@ -210,17 +201,11 @@ def main() -> None:
         scene_rng = np.random.default_rng(args.seed + 100_000 + scene)
 
         # Shared by every condition and every fingerprint mask in this scene.
-        rayleigh_taps = channels._exponential_taps(
-            args.tau_rms_us, SAMPLE_RATE, scene_rng, max_taps=args.taps
-        )
+        rayleigh_taps = channels._exponential_taps(args.tau_rms_us, SAMPLE_RATE, scene_rng, max_taps=args.taps)
         if len(rayleigh_taps) != args.taps:
-            raise RuntimeError(
-                f"channel generated {len(rayleigh_taps)} taps, expected {args.taps}"
-            )
+            raise RuntimeError(f"channel generated {len(rayleigh_taps)} taps, expected {args.taps}")
         los_phase = float(scene_rng.uniform(0.0, 2.0 * np.pi))
-        noise = scene_rng.standard_normal(args.length) + 1j * scene_rng.standard_normal(
-            args.length
-        )
+        noise = scene_rng.standard_normal(args.length) + 1j * scene_rng.standard_normal(args.length)
         tx_rng_seed = int(scene_rng.integers(0, 2**31 - 1))
         taps_out[scene] = rayleigh_taps
         los_phase_out[scene] = los_phase
@@ -263,9 +248,7 @@ def main() -> None:
                 split_out[cursor] = splits[scene]
                 base_out[cursor] = base_id
                 variant_out[cursor] = variant_name.encode()
-                mask_out[cursor] = "".join(
-                    "1" if enabled[feature] else "0" for feature in FEATURES
-                ).encode()
+                mask_out[cursor] = "".join("1" if enabled[feature] else "0" for feature in FEATURES).encode()
                 active_out[cursor] = [int(enabled[feature]) for feature in FEATURES]
                 common_gain_out[cursor] = common_gain_db
                 cursor += 1
@@ -276,9 +259,7 @@ def main() -> None:
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     with h5py.File(out, "w") as handle:
-        handle.create_dataset(
-            "iq", data=iq_out, compression="gzip", compression_opts=4
-        )
+        handle.create_dataset("iq", data=iq_out, compression="gzip", compression_opts=4)
         handle.create_dataset("scene_id", data=scene_out)
         handle.create_dataset("condition", data=condition_out)
         handle.create_dataset("channel", data=channel_out)
@@ -296,6 +277,7 @@ def main() -> None:
             handle.attrs[f"tx_{field}"] = float(getattr(tx, field))
         handle.attrs["sample_rate_hz"] = SAMPLE_RATE
         handle.attrs["iq_length"] = args.length
+        handle.attrs["modulation"] = pool_modulation
         handle.attrs["snr_db"] = args.snr_db
         handle.attrs["tau_rms_us"] = args.tau_rms_us
         handle.attrs["num_taps"] = args.taps
@@ -330,7 +312,9 @@ def main() -> None:
             "path": str(clean_path),
             "waveforms": int(len(clean)),
             "sha256": args.source_pool_sha256,
+            "modulation": pool_modulation,
         },
+        "modulation": pool_modulation,
         "receiver": None,
         "channel": {
             "delay_spread_us": args.tau_rms_us,

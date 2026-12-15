@@ -45,11 +45,22 @@ For a token cache, use type `cache`, confirm the condition, and point
 | --- | --- | --- |
 | artifact type | required | `dataset`, `cache`, or `result`. |
 | artifact path | required | HDF5 file, token-cache directory, or result JSON. |
-| `--condition` | none | Required for `cache`; one of the five contract conditions. |
-| `--data` | none | Optional for `cache`; enables row-coverage and pairing checks. Use it for reported runs. |
+
+## 本阶段判断
+
+先阅读 docs/tx_fingerprint/研究任务书.md。本阶段只回答一个判断：
+
+> 这个产物能否被下游安全消费？
+
+检查三条证据线中与本阶段直接相关的项目：
+
+- **协议与契约线**：所有不变量通过，exit code 为 0。若失败，报告首个失败原因
+  和修复方向，不继续传递产物。
+
+完成后，将一句话判断回填到任务书的【当前判断记录】表中。
+格式：支持 / 不支持 / 证据不足 + 一句依据 + 一句限制。
 
 ## 不能自定义
-
 - The source of truth is `contracts.json`. Do not copy constant lists into
   stage scripts or edit them in one stage.
 - Feature order, channel order, variant names, required fields, token shape, and

@@ -1,13 +1,13 @@
 ---
 name: rf-signal-synthesis
-description: Generate the paired transmitter RF fingerprint dataset, including the QPSK source pool, AWGN/Rayleigh/Rician channels, and six switchable hardware impairments. Use when creating or regenerating simulation data for fingerprint presence detection.
+description: Generate the paired transmitter RF fingerprint dataset for a user-selected modulation, including the fresh source pool, AWGN/Rayleigh/Rician channels, and six switchable hardware impairments. Use when creating or regenerating simulation data for fingerprint presence detection.
 metadata:
   short-description: Generate paired RF fingerprint data
 ---
 
 # RF Signal Synthesis
 
-Turns a clean QPSK pool into a paired detection dataset. One scene carries one
+Turns a clean modulated source pool into a paired detection dataset. One scene carries one
 base waveform, one noise realisation, one NLOS tap set, and one Rician LOS phase,
 so every channel condition and fingerprint variant inside that scene differs
 only in what the experiment intends to test.
@@ -22,7 +22,7 @@ does not carry the scientific code, the Python environment, or model weights.
   `environment.lock.yml` for the exact validated versions.
 - Install the project and this stage's extra from the repository root:
   `pip install -e ".[synth]"`. `torchsig` is only in the `synth` and `full`
-  extras, so a plain `pip install -e .` cannot render a QPSK pool.
+  extras, so a plain `pip install -e .` cannot render a source pool.
 - Point the skill at the checkout. The installed copy lives under
   `$CODEX_HOME/skills`, which cannot see the repository by walking upward, so
   set `RFFI_PROJECT_ROOT` to the absolute repository path:
@@ -50,9 +50,10 @@ does not carry the scientific code, the Python environment, or model weights.
 等我确认 profile 与强度后再执行。
 模式：[all]
 场景数：[20]
-波形池：[work/custom/source_qpsk_iq_len4096_20.h5]
+调制方式：[qpsk；也可选 bpsk、16qam、64qam、16apsk 等]
+波形池：[work/custom/source_<modulation>_iq_len4096_20.h5]
 输出文件：[work/custom/custom.h5]
-生成方式：[独立新池 / 扩展现有池]
+生成方式：[独立新池，固定]
 指纹强度选择：[沿用 qpsk_nominal_v1 / 自定义]
 
 其余参数使用默认值：
@@ -69,18 +70,34 @@ does not carry the scientific code, the Python environment, or model weights.
 1. 读取 [生成前提示模板](references/parameter-prompt.md)，向用户展示完整的
    “任务参数”“8 项指纹强度”“固定规则”三部分。8 项强度必须写出名称、默认值、
    单位和合法范围，不能只展示 `--profile` 路径。
-2. 询问用户选择沿用 `qpsk_nominal_v1`，还是为六类损伤设置自定义强度。自定义时，
+2. 先确认调制方式。每次运行只生成一种调制；需要多种调制时分别运行并写入不同产物。
+3. 询问用户选择沿用 `qpsk_nominal_v1`，还是为六类损伤设置自定义强度。自定义时，
    先根据用户的 8 个值生成新 profile JSON，并展示 `profile_id`、文件路径和将要写入的
    强度；不要直接改 nominal 文件。
-3. 只有用户明确确认最终 profile（沿用或自定义）后，才能调用生成命令。仅确认场景数、
+4. 只有用户明确确认调制方式和最终 profile（沿用或自定义）后，才能调用生成命令。仅确认场景数、
    输出路径，或笼统回复“确认”而未看到强度摘要时，不算确认。
-4. 结束后报告产物路径、实际 `profile_id`、`profile_sha256` 和契约校验结果。
+5. 结束后报告产物路径、调制方式、实际 `profile_id`、`profile_sha256` 和契约校验结果。
 
-Use `dataset` to consume an existing QPSK pool, or `all` to build a pool and
-then generate impaired captures. A custom experiment should normally use `all`
-with a new `--pool` path and `--fresh`, so it does not inherit base waveforms
-from the published 600/3000-waveform pools. Use `qpsk_nominal_v1` only to
-reproduce the published data.
+Use `dataset` only when explicitly consuming an existing compatible pool, or `all` to
+independently synthesise a new pool and generate impaired captures. All new
+generation requests use a new `--pool` path and fresh synthesis. The former
+600-waveform base pool was removed at the user's request; never restore or load
+it for generation. `qpsk_nominal_v1` selects transmitter strengths, not an old
+source pool.
+
+## 本阶段判断
+
+先阅读 `docs/tx_fingerprint/研究任务书.md`。本阶段只回答一个判断：
+
+> 这批数据能否支持目标比较？
+
+检查三条证据线中与本阶段直接相关的项目：
+
+- **协议与契约线**：数据集字段、属性、`profile_id` / `profile_sha256` 完整；
+  场景按 `base_id` 划分且无波形泄漏；每场景 x 信道包含全部七种变体。
+
+完成后，将一句话判断回填到任务书的【当前判断记录】表中。
+格式：`支持 / 不支持 / 证据不足` + 一句依据 + 一句限制。
 
 ## 可以自定义
 
@@ -89,10 +106,10 @@ reproduce the published data.
 | stage | `all` | `pool`, `dataset`, or `all`. |
 | `--scenes` | `3000` | Number of scenes. When building or reusing a pool, the pool must have exactly `--pool-scenes` (default `--scenes`) unique waveforms. |
 | `--dataset` | `datasets/tx_fingerprint/token_2048_3000scene.h5` | Output HDF5. |
-| `--pool` | `datasets/tx_fingerprint/source_qpsk_iq_len4096_3000.h5` | Intermediate QPSK waveform pool. |
+| `--modulation` | `qpsk` | One TorchSig constellation per dataset, such as `bpsk`, `qpsk`, `8psk`, `16qam`, `64qam`, `16apsk`, `32ask`, or `1024qam`. |
+| `--pool` | `datasets/tx_fingerprint/source_<modulation>_iq_len4096_<scenes>.h5` | Intermediate modulated waveform pool. |
 | `--pool-scenes` | same as `--scenes` | Required pool capacity. It is checked before reuse and never inferred from a filename. |
-| `--fresh` | off | Generate every pool waveform from `--pool-seed`; do not retain `--base-pool`. |
-| `--base-pool` | `datasets/tx_fingerprint/source_qpsk_iq_len4096.h5` | Existing waveforms to extend when `--fresh` is off. |
+| `--fresh` | always on | Generate every pool waveform from `--pool-seed`; retained for CLI compatibility. |
 | `--profile` | `qpsk_nominal_v1` | Versioned transmitter impairment profile. Change only the eight strength values. |
 | `--length` | `2048` | Captured IQ length. |
 | `--snr-db` | `10` | Signal-to-noise ratio. |
@@ -146,11 +163,12 @@ records both `profile_id` and `profile_sha256`.
 ```bash
 python skills/rf-signal-synthesis/scripts/run.py all
 python skills/rf-signal-synthesis/scripts/run.py dataset --scenes 20 \
-  --pool datasets/tx_fingerprint/source_qpsk_iq_len4096.h5 \
+  --modulation 16qam \
+  --pool work/smoke/source_16qam_iq_len4096_20.h5 \
   --dataset work/smoke/smoke.h5
 ```
 
-`pool` builds the 3000 unique QPSK waveforms if they are missing, `dataset`
+`pool` builds the requested number of independently synthesised waveforms, `dataset`
 builds the impaired captures, `all` runs both. Existing artifacts are reused
 unless `--force` is passed. `--scenes` sets the number of scenes and the
 default pool capacity; `pool` no longer silently resizes a mismatched pool.
@@ -160,7 +178,8 @@ Independent custom pool:
 ```bash
 python skills/rf-signal-synthesis/scripts/run.py all --scenes 6000 \
   --fresh \
-  --pool work/custom/source_qpsk_iq_len4096_6000.h5 \
+  --modulation 64qam \
+  --pool work/custom/source_64qam_iq_len4096_6000.h5 \
   --dataset work/custom/custom_6000.h5
 ```
 
@@ -173,7 +192,8 @@ Custom strengths:
 ```bash
 python skills/rf-signal-synthesis/scripts/run.py all --scenes 200 \
   --fresh \
-  --pool work/custom/source_qpsk_iq_len4096_200.h5 \
+  --modulation 16qam \
+  --pool work/custom/source_16qam_iq_len4096_200.h5 \
   --profile configs/transmitter_profiles/qpsk_custom_template.json \
   --dataset work/custom/custom.h5
 ```
@@ -186,7 +206,8 @@ variants, 10 dB SNR, 5 us RMS delay spread, 20 taps.
 Per capture: complex IQ plus `scene_id`, `condition`, `channel`, `k_db`, `split`,
 `base_id`, `variant`, `fp_mask`, `fp_active`, and `common_gain_db`. The file also
 stores the 20-tap Rayleigh realisation and LOS phase per scene, so the channel
-can be audited without regeneration.
+can be audited without regeneration. The file-level `modulation` attribute records
+the single constellation used for every waveform in that dataset.
 
 Variants are `all_on` and `without_<feature>` for each of the six features.
 
@@ -203,5 +224,7 @@ inspection, or straight to
 
 ## Notes
 
-For a quick smoke test use `--scenes 20` with the committed 600-waveform base
-pool, which still produces `20 x 5 x 7 = 700` captures.
+For a quick smoke test use `--scenes 20`; this independently generates 20 source
+waveforms and produces `20 x 5 x 7 = 700` captures. The default remains QPSK so the
+published fingerprint protocol can be reproduced. Results from another modulation
+use the same engineering contract but are a separate scientific comparison.

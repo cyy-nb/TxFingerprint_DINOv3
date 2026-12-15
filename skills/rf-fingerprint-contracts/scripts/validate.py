@@ -262,6 +262,9 @@ def check_result(path: Path, contract: dict) -> list[str]:
                 if key not in values:
                     errors.append(f"{condition}/{feature}: missing {key}")
             for key in ("auc", "pd", "pfa"):
+                if key not in values:
+                    errors.append(f"{condition}/{feature}: missing {key}")
+                    continue
                 if not 0.0 <= float(values[key]) <= 1.0:
                     errors.append(f"{condition}/{feature}: {key} out of [0,1]")
         for macro, key in (
@@ -269,6 +272,12 @@ def check_result(path: Path, contract: dict) -> list[str]:
             ("macro_pd", "pd"),
             ("macro_pfa", "pfa"),
         ):
+            # A hand-edited or truncated result can drop a macro field; report
+            # it as a schema error instead of raising KeyError, which would turn
+            # a diagnosable artifact fault into an opaque validator crash.
+            if macro not in entry:
+                errors.append(f"{condition}: missing {macro}")
+                continue
             expected = float(np.mean([v[key] for v in entry["features"].values()]))
             if abs(float(entry[macro]) - expected) > 1e-9:
                 errors.append(f"{condition}: {macro} does not match feature mean")

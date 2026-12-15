@@ -1,0 +1,4 @@
+interface:
+  display_name: "RF Fingerprint Pipeline"
+  short_description: "Run the complete RF fingerprint experiment"
+  default_prompt: "使用 $rf-fingerprint-pipeline 运行完整实验。先展示 preset、场景数、condition、run root 和是否触碰正式检查点；默认用 smoke，只有我明确确认后才用 formal。"

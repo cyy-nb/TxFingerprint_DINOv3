@@ -34,6 +34,9 @@ STAGE_DEPS = {
     "torchsig": ("torchsig", "synth"),
     "huggingface_hub": ("huggingface-hub", "detect"),
     "docx": ("python-docx", "report"),
+    "fastapi": ("fastapi", "web-agent"),
+    "uvicorn": ("uvicorn", "web-agent"),
+    "httpx": ("httpx", "web-agent"),
 }
 
 

@@ -36,20 +36,37 @@ carry its own copy of them.
 先阅读并展示 [imaging_brief.md](references/imaging_brief.md) 中的请求模板与规则，
 等用户确认输入和 representation 后再执行导出。不要先写文件。
 
-日常使用只改输入文件、condition、rows、representation 和输出目录；
-`image-size`、`length` 和文件名前缀通常保持默认。HDF5 的 `rows` 是
-condition 内偏移，不是全局行号。`.npy` 输入不需要 condition。
+
+## 本阶段判断
+
+先阅读 docs/tx_fingerprint/研究任务书.md。本阶段只回答一个判断：
+
+> 图像前端是否保留了检测所需线索？
+
+检查三条证据线中与本阶段直接相关的项目：
+
+- **表征与模型线**：固定 [-1.5, 1.5] 范围、128 bins、固定平滑和密度缩放；
+  未逐图做对比度拉伸或直方图均衡；原始 I/Q 每格一个实测采样；
+  RGB PNG 值夹紧到 [0, 1]；渲染确定性通过。
+
+完成后，将一句话判断回填到任务书的【当前判断记录】表中。
+格式：支持 / 不支持 / 证据不足 + 一句依据 + 一句限制。
 
 ## 可以自定义
 
+Web Agent 的图像生成用于用户可视化。图像类型和颜色独立选择：所有类型均可导出
+灰度或彩色，网页默认彩色。`--color-mode grayscale` 将亮度复制到 RGB；
+`--color-mode color` 用固定 Turbo 色表映射亮度（融合图先取 RGB 加权亮度），
+不做逐图归一化。颜色只影响导出的预览 PNG，不改变信号、检测输入或训练缓存。
+命令行默认 `--color-mode native` 保留原通道，兼容已有调用。
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
 | input `--data` / `--npy` | none | Choose one. HDF5 must contain an `iq` dataset; `.npy` must contain complex IQ. |
-| `--condition` | none | HDF5 only. Current data: `awgn`, `rayleigh`, `rician_k0`, `rician_k6`, `rician_k12`. |
+| `--condition` | none | HDF5 only. Choose `awgn`, `rayleigh`, `rician_k0`, `rician_k6`, `rician_k12`, or `all` for every condition present in the dataset. |
 | `--rows` | `0` | Condition-relative offsets when `--condition` is used; global row numbers otherwise. One PNG is written per row. |
 | `--representation` | `constellation_iq` | `constellation_iq`, `constellation`, `raw_iq`, `i_only`, or `q_only`. |
 | `--out-dir` | `work/iq_images` | Created if absent. Existing files with the same names are overwritten. |
-| `--prefix` | `scene` | Output names are `<prefix>_0000.png`, numbered by export order. |
+| `--prefix` | `scene` | Experiment HDF5 names include scene and variant, for example `<prefix>_scene0003_without_cfo.png`. Files without scene/variant metadata fall back to numbered names. |
 | `--image-size` | `448` | Advanced. Keep 448 for the DINOv3 experiment; other sizes change the patch grid. |
 | `--length` | `2048` | Advanced. I/Q grid representations require exactly 2048 samples; only pure `constellation` accepts another length. |
 
@@ -62,7 +79,7 @@ condition 内偏移，不是全局行号。`.npy` 输入不需要 condition。
 - Never apply per-image contrast stretch, min-max scaling, histogram
   equalisation, or per-channel standardisation. The dataset already applies one
   common power scale per scene/channel.
-- Channel construction is fixed. `constellation_iq` is density, I, Q.
+- Native channel construction is fixed. `constellation_iq` is density, I, Q.
   Single-plane representations repeat the plane across RGB only to satisfy the
   backbone's three-channel input; this adds no information.
 - Output remains RGB PNG with values clamped to `[0, 1]`. ImageNet mean/std

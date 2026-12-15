@@ -14,6 +14,13 @@ Two hands-off stages over frozen DINOv3 features:
 2. `train` fits the two-way cross-attention head and freezes a 5% PFA threshold
    from validation negatives before a single test pass.
 
+The same stage supports two model sources:
+
+- `train_new` (default): train a new detection head from the selected dataset.
+- `use_formal_3000`: reuse the existing formal 3000-scene, five-channel
+  checkpoints for inference-only evaluation. The selected dataset is still
+  featurized, but the detection head is not trained or overwritten.
+
 ## 前置条件
 
 This is the heaviest stage. It needs the repository, a CUDA-capable PyTorch
@@ -52,6 +59,7 @@ build, the gated DINOv3 weights, and room for the token cache.
 请先展示可改参数和固定规则，等我确认后再执行。
 数据集：[datasets/tx_fingerprint/token_2048_3000scene.h5]
 condition：[awgn]
+模型来源：[train_new / use_formal_3000]
 token 缓存目录：[work/tx_fingerprint/token_cache]
 检查点目录：[work/tx_fingerprint/token_checkpoints]
 结果文件：[results/tx_fingerprint/token_cross_attention/awgn.json]
@@ -65,11 +73,24 @@ token 缓存目录：[work/tx_fingerprint/token_cache]
 先校验数据集和缓存，再训练；测试评分必须使用 eval 模式。
 ```
 
-Use `--checkpoint-dir` whenever the dataset is not the formal dataset. The
-wrapper refuses to overwrite the formal checkpoint directory from a smoke or
-third-party dataset. When running one condition, use a condition-named result
-such as `results/tx_fingerprint/token_cross_attention/awgn.json`; do not point
-several single-condition runs at `all_channels.json`.
+
+## 本阶段判断
+
+先阅读 docs/tx_fingerprint/研究任务书.md。本阶段是唯一跨三条线的技能，回答：
+
+> 检测结果是否可信？
+
+检查项目：
+
+- **协议与契约线**：token 缓存 complete、condition 匹配、形状和 dtype 符合契约；
+  训练/验证/测试无泄漏。
+- **表征与模型线**：每分支 784 patch token、交叉注意力头按正式协议训练、
+  without_X 只激活 X 的损失；阈值冻结自验证集 5% PFA；评分时 model.eval()。
+- **结果与统计线**：AUC/PD/PFA 来自测试集、PD 不脱离实测 PFA、功率捷径已对照、
+  指纹间异质性已识别。
+
+完成后，将一句话判断（含三条线各自状态和交叉判断）回填到任务书的
+【当前判断记录】表中。格式：支持 / 不支持 / 证据不足 + 一句依据 + 一句限制。
 
 ## 可以自定义
 
@@ -79,9 +100,11 @@ several single-condition runs at `all_channels.json`.
 | `--data` | `datasets/tx_fingerprint/token_2048_3000scene.h5` | Contract-valid HDF5 dataset. |
 | `--conditions` | all five | Comma-separated subset of `awgn`, `rayleigh`, `rician_k0`, `rician_k6`, `rician_k12`. |
 | `--cache-dir` | `work/tx_fingerprint/token_cache` | Token cache root. Use a separate directory for custom data. |
-| `--checkpoint-dir` | `work/tx_fingerprint/token_checkpoints` | Must be overridden for non-formal data. |
+| `--model-mode` | `train_new` | `train_new` trains on the selected dataset; `use_formal_3000` reuses the formal checkpoints and only evaluates. |
+| `--checkpoint-dir` | `work/tx_fingerprint/token_checkpoints` | New-training output directory. Must be overridden for non-formal data. |
+| `--formal-checkpoint-dir` | `work/tx_fingerprint/token_checkpoints` | Read-only source of the five formal 3000-scene checkpoints when `--model-mode use_formal_3000`. |
 | `--out` | `results/tx_fingerprint/token_cross_attention/all_channels.json` | Result JSON. |
-| `--epochs` | `3` | Training epochs. |
+| `--epochs` | `3` | Training epochs; ignored when `--model-mode use_formal_3000`. |
 | `--target-pfa` | `0.05` | Validation-negative quantile used to freeze the threshold. |
 | `--batch-size` | `8` | Feature-extraction batch size. |
 | `--train-batch-size` | `2` | Training scenes per step. |
@@ -91,8 +114,8 @@ several single-condition runs at `all_channels.json`.
 | `--overwrite`, `--resume` | off | Rebuild or continue a token cache. `--resume` continues a preallocated cache. |
 
 For scoring only, `scripts/predict.py` accepts a checkpoint, dataset, cache, and
-output path. Reuse a frozen checkpoint rather than retraining when reproducing
-reported numbers.
+output path. The `use_formal_3000` mode calls this script once per selected
+channel and merges the channel results into one contract-valid JSON.
 
 ## 不能自定义
 
@@ -112,6 +135,8 @@ reported numbers.
   smoke tests only.
 - Do not pass `--allow-formal-checkpoint` for a custom dataset unless replacing
   the formal checkpoints is genuinely intended.
+- `use_formal_3000` is inference-only. Do not describe it as retraining,
+  fine-tuning, or reproducing the original formal test set.
 
 Changing the model split, labels, threshold protocol, or token representation
 creates a different experiment. Record that change separately; do not present
@@ -149,6 +174,23 @@ python skills/rf-fingerprint-detect/scripts/predict.py \
   --data datasets/tx_fingerprint/token_2048_3000scene.h5 \
   --out work/smoke/awgn_rescore.json
 ```
+
+Reuse the formal 3000-scene model on another dataset:
+
+```bash
+python skills/rf-fingerprint-detect/scripts/run.py all \
+  --data output/agent_runs/my_dataset/dataset.h5 \
+  --cache-dir output/agent_runs/my_detection/token_cache \
+  --conditions awgn,rayleigh \
+  --model-mode use_formal_3000 \
+  --out output/agent_runs/my_detection/result/all_channels.json
+```
+
+This still extracts tokens for the new dataset. It does not reuse the formal
+token cache and does not reproduce the original 3000-scene test split. The
+result is a cross-dataset evaluation with the formal detection head. Formal
+checkpoints are read-only in this mode; `epochs` and `--checkpoint-dir` have no
+training effect.
 
 ## Guards before training
 

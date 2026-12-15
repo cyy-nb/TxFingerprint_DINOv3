@@ -11,7 +11,8 @@
 【任务参数】
 - stage：[all]
 - scenes：[20]
-- pool：[work/custom/source_qpsk_iq_len4096_20.h5]
+- modulation：[qpsk；可选 bpsk、8psk、16qam、64qam、16apsk 等]
+- pool：[work/custom/source_<modulation>_iq_len4096_20.h5]
 - generation：[fresh，独立新池]
 - dataset：[work/custom/custom.h5]
 - length：[2048]

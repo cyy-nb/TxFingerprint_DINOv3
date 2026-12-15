@@ -17,6 +17,9 @@ SKILLS = (
     "rf-iq-imaging",
     "rf-fingerprint-detect",
     "rf-report",
+    "rf-fingerprint-pipeline",
+    "rf-fingerprint-agent-console",
+    "research-agent-brief",
 )
 DEMONSTRATION_SKILLS = SKILLS[1:]
 

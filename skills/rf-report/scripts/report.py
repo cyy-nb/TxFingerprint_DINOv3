@@ -144,6 +144,15 @@ def markdown(combined: dict, spec: dict) -> str:
             f"| {entry['macro_auc']:.4f} | {entry['macro_pd']:.4f} "
             f"| {entry['macro_pfa']:.4f} |"
         )
+    lines += [
+        "",
+        "## 指标折线图",
+        "",
+        "横轴为六种指纹，每条线代表一个实际覆盖的信道；三个子图分别展示 AUC、PD（检测率）和实测 PFA（虚警率）。",
+        "纵轴统一为 0–1，折线仅连接离散指纹类别，不表示连续变化或插值。",
+        "",
+        "![各信道的 AUC、检测率和实测虚警率折线图](line_chart.png)",
+    ]
     return "\n".join(lines) + "\n"
 
 
@@ -190,6 +199,48 @@ def heatmap(combined: dict, spec: dict, out: Path, metric: str) -> None:
     plt.close(figure)
 
 
+def line_chart(combined: dict, spec: dict, out: Path) -> None:
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    plt.rcParams["font.sans-serif"] = ["Microsoft YaHei", "SimHei", "DejaVu Sans"]
+    plt.rcParams["axes.unicode_minus"] = False
+
+    order = [condition for condition in spec["conditions"] if condition in combined["conditions"]]
+    positions = np.arange(len(spec["features"]))
+    figure, axes = plt.subplots(3, 1, figsize=(10, 10), dpi=180, sharex=True)
+    for axis, metric, label in zip(
+        axes, ("auc", "pd", "pfa"), ("AUC", "PD（检测率）", "PFA（实测虚警率）")
+    ):
+        for condition in order:
+            values = [combined["conditions"][condition]["features"][feature][metric] for feature in spec["features"]]
+            axis.plot(
+                positions,
+                values,
+                marker="o",
+                markersize=4,
+                linewidth=1.6,
+                color=f"C{spec['conditions'].index(condition)}",
+                label=spec["condition_labels"][condition],
+            )
+        axis.set_ylabel(label)
+        axis.set_ylim(-0.03, 1.03)
+        axis.set_yticks(np.linspace(0, 1, 6))
+        axis.grid(True, alpha=0.25)
+    axes[-1].set_xticks(positions)
+    axes[-1].set_xticklabels([spec["feature_labels"][feature] for feature in spec["features"]])
+    axes[-1].set_xlabel("指纹类型（离散类别）")
+    figure.suptitle("各信道指纹检测指标对比", fontsize=14, y=0.98)
+    handles, labels = axes[0].get_legend_handles_labels()
+    figure.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.95), ncol=3, frameon=False)
+    figure.tight_layout(rect=(0, 0, 1, 0.9))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    figure.savefig(out)
+    plt.close(figure)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="+", type=Path, help="result JSON file(s)")
@@ -209,6 +260,7 @@ def main() -> int:
 
     for metric in [m for m in args.metrics.split(",") if m]:
         heatmap(combined, spec, out_dir / f"{metric}_heatmap.png", metric)
+    line_chart(combined, spec, out_dir / "line_chart.png")
 
     result = subprocess.run(
         [sys.executable, str(VALIDATE), "result", str(combined_path)]

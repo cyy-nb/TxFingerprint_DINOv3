@@ -2,7 +2,8 @@
 
 Transmitter-fingerprint presence detection with frozen DINOv3 representations.
 The repository contains the data generator, IQ image front end, token detector,
-result report, and four reusable Codex skills.
+result report, four reusable Codex stage skills, and one whole-pipeline
+orchestration skill.
 
 This is a controlled simulation study, not an over-the-air device recognition
 system. It uses one virtual transmitter, an ideal receiver, QPSK baseband
@@ -16,7 +17,7 @@ therefore answers a presence question for each fingerprint rather than
 classifying a device identity.
 
 ```text
-QPSK base pool
+Independently synthesized QPSK waveforms (fresh per request)
     -> AWGN / Rayleigh / Rician K=0,6,12 dB
     -> paired all_on / without_X captures
     -> constellation-density and raw-IQ images
@@ -78,8 +79,30 @@ git clone https://github.com/cyy-nb/TxFingerprint_DINOv3.git
 cd TxFingerprint_DINOv3
 conda env create -f environment.yml
 conda activate txfp_dinov3
-pip install -e .
+pip install -e ".[agent]"
 ```
+
+### Web Agent / 网页实验工作台
+
+在仓库根目录启动（Windows PowerShell 和 Linux 均可）：
+
+```bash
+conda run --no-capture-output -n txfp_dinov3 python -m apps.agent_console.run
+```
+
+浏览器打开 <http://127.0.0.1:8765>，保持启动终端运行。选择技能、调整参数，
+生成计划后确认执行；支持单阶段和完整流程。无需 Codex 或大模型 API key。
+可选的大模型连接可在网页右上角“模型设置”中填写自己的 URL、key 和模型名。
+
+首次使用可选择“结果报告”，手动指定仓库内的
+`results/tx_fingerprint/token_cross_attention/all_channels.json`，在 CPU 上生成
+报告、热图和折线图。信号生成也使用 CPU，每次独立生成新波形。
+指纹检测需要按下文下载 DINOv3 权重；新克隆请选择“新数据集重新训练”。
+“使用正式 3000 样本模型”需要自行提供训练检查点，仓库不包含这些文件。
+
+历史任务、生成数据和模型连接设置在首次启动后保存在本机 `output/`，
+不会随克隆同步。新机器安装和故障处理详见
+[Web Agent 使用说明](apps/agent_console/README.md)。
 
 Dependencies are split by pipeline stage, so you only install what you use.
 From the repository root, with the environment active:
@@ -132,8 +155,8 @@ per-stage setup, follow [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
 
 ## Reusable skills
 
-The pipeline is split into four independent business stages and one shared
-artifact contract:
+The pipeline is split into four independent business stages, one shared artifact
+contract, one whole-pipeline orchestrator, and one reusable agent-design skill:
 
 | Skill | Input | Output |
 | --- | --- | --- |
@@ -142,8 +165,10 @@ artifact contract:
 | `rf-fingerprint-detect` | dataset and images | token cache, checkpoint, result JSON |
 | `rf-report` | result JSON | markdown tables and heatmaps |
 | `rf-fingerprint-contracts` | dataset, cache, or result | format and invariant check |
+| `rf-fingerprint-pipeline` | preset or explicit paths | fixed end-to-end run plus evidence manifest |
+| `research-agent-brief` | experiment request | evidence-driven agent specification and reusable skill |
 
-Install the five sibling skill directories into Codex with:
+Optionally install the eight sibling skill directories into Codex with:
 
 ```powershell
 python scripts/common/install_skills.py --dry-run
@@ -152,6 +177,16 @@ python scripts/common/install_skills.py
 
 For one stage only, pass `--only rf-signal-synthesis`; its shared contract is
 installed automatically.
+
+Run the complete chain through Codex with:
+
+```powershell
+conda run -n txfp_dinov3 python skills/rf-fingerprint-pipeline/scripts/run.py --preset smoke
+```
+
+The orchestrator invokes the existing stage skills, validates every handoff, and
+writes `output/codex_pipeline/<run_id>/run_manifest.json`. Engineering success is
+reported separately from scientific interpretation.
 
 See [skills/README.md](skills/README.md) for standalone use and handoff
 details. The project checkout must remain available because the skills reuse

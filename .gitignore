@@ -15,10 +15,11 @@ datasets/feature_cache/
 datasets/prepared/*.csv
 datasets/prepared/*.log
 datasets/tx_fingerprint/*.h5
-!datasets/tx_fingerprint/source_qpsk_iq_len4096.h5
 checkpoints/
 work/
 output/
+detect_30scene/
+$null
 
 models/facebook/**/*.safetensors
 models/facebook/**/*.bin

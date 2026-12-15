@@ -26,8 +26,9 @@ representation 后再写文件；如果只是询问规则，不要渲染。
 
 - 输入文件：HDF5 或 complex `.npy`。
 - condition：`awgn`、`rayleigh`、`rician_k0`、`rician_k6`、
-  `rician_k12`；`.npy` 输入省略。
+  `rician_k12`，或 `all`（数据集中的全部信道）；`.npy` 输入省略。
 - rows：HDF5 condition 内偏移；一行导出一张图。
+  选择 `all` 时，每个信道分别使用这些编号，输出文件名包含信道名称。
 - representation：`constellation_iq`、`constellation`、`raw_iq`、
   `i_only` 或 `q_only`。
 - 输出目录和文件名前缀。

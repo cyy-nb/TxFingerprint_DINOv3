@@ -1,4 +1,4 @@
-"""Run the fingerprint detection stage: featurize -> train, with checks.
+"""Run the fingerprint detection stage: featurize -> train or reuse, with checks.
 
 Every condition is validated against the shared contract before training. A
 partial cache is rejected rather than silently truncated to whatever rows
@@ -10,8 +10,10 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 
 
@@ -21,9 +23,7 @@ def project_root() -> Path:
     if override:
         return Path(override).resolve()
     for parent in Path(__file__).resolve().parents:
-        if (parent / "pyproject.toml").is_file() and (
-            parent / "scripts" / "tx_fingerprint"
-        ).is_dir():
+        if (parent / "pyproject.toml").is_file() and (parent / "scripts" / "tx_fingerprint").is_dir():
             return parent
     return Path.cwd().resolve()
 
@@ -38,12 +38,7 @@ def contracts_validate() -> Path:
     Installed skills live outside the repository, so the project copy may not
     exist. Fall back to it only when there is no sibling contract skill.
     """
-    sibling = (
-        Path(__file__).resolve().parents[2]
-        / "rf-fingerprint-contracts"
-        / "scripts"
-        / "validate.py"
-    )
+    sibling = Path(__file__).resolve().parents[2] / "rf-fingerprint-contracts" / "scripts" / "validate.py"
     if sibling.is_file():
         return sibling
     return ROOT / "skills" / "rf-fingerprint-contracts" / "scripts" / "validate.py"
@@ -53,6 +48,7 @@ VALIDATE = contracts_validate()
 CONDITIONS = ("awgn", "rayleigh", "rician_k0", "rician_k6", "rician_k12")
 FORMAL_DATA = "datasets/tx_fingerprint/token_2048_3000scene.h5"
 FORMAL_CHECKPOINTS = "work/tx_fingerprint/token_checkpoints"
+MODEL_MODES = ("train_new", "use_formal_3000")
 
 
 def resolve(path: str) -> Path:
@@ -72,10 +68,7 @@ def guard_checkpoint_target(args) -> None:
     if Path(args.data).as_posix().rstrip("/") == FORMAL_DATA:
         return
     if args.allow_formal_checkpoint:
-        print(
-            "warning: writing formal checkpoint directory from "
-            f"{args.data}; --allow-formal-checkpoint was passed"
-        )
+        print(f"warning: writing formal checkpoint directory from {args.data}; --allow-formal-checkpoint was passed")
         return
     raise SystemExit(
         f"refusing to write {FORMAL_CHECKPOINTS} from {args.data}. "
@@ -104,8 +97,7 @@ def validate_cache(args, condition: str) -> None:
     result = subprocess.run(command, cwd=ROOT)
     if result.returncode != 0:
         raise SystemExit(
-            f"cache for {condition} failed validation; "
-            "re-run featurize or pass --allow-partial for a smoke test only"
+            f"cache for {condition} failed validation; re-run featurize or pass --allow-partial for a smoke test only"
         )
 
 
@@ -157,6 +149,70 @@ def train(args, conditions: list[str]) -> None:
     run(TX / "22_token_cross_attention.py", cmd)
 
 
+def evaluate_with_formal_checkpoints(args, conditions: list[str]) -> None:
+    predict = Path(__file__).resolve().with_name("predict.py")
+    checkpoint_root = resolve(args.formal_checkpoint_dir)
+    missing = [
+        str(checkpoint_root / f"{condition}.pt")
+        for condition in conditions
+        if not (checkpoint_root / f"{condition}.pt").is_file()
+    ]
+    if missing:
+        raise SystemExit(f"formal checkpoints are missing: {missing}")
+
+    out = resolve(args.out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    temporary = out.parent / f".formal_inference_{uuid.uuid4().hex}"
+    temporary.mkdir()
+    try:
+        pieces = []
+        protocols = []
+        for condition in conditions:
+            checkpoint = checkpoint_root / f"{condition}.pt"
+            piece = Path(temporary) / f"{condition}.json"
+            cmd = [
+                "--data",
+                args.data,
+                "--cache-dir",
+                args.cache_dir,
+                "--checkpoint",
+                str(checkpoint),
+                "--condition",
+                condition,
+                "--target-pfa",
+                str(args.target_pfa),
+                "--eval-batch-size",
+                str(args.batch_size),
+                "--out",
+                str(piece),
+            ]
+            if args.token_stride != 1:
+                cmd += ["--token-stride", str(args.token_stride)]
+            run(predict, cmd)
+            payload = json.loads(piece.read_text(encoding="utf-8"))
+            pieces.append(payload["conditions"][condition])
+            protocols.append(payload["protocol"])
+    finally:
+        shutil.rmtree(temporary, ignore_errors=True)
+
+    protocol = dict(protocols[0])
+    protocol.pop("checkpoint", None)
+    protocol.update(
+        {
+            "fusion": "two-way token cross-attention",
+            "mode": "inference-only from formal 3000-sample checkpoints",
+            "checkpoints": {
+                condition: str((checkpoint_root / f"{condition}.pt").as_posix()) for condition in conditions
+            },
+            "conditions": conditions,
+            "training_reused": True,
+        }
+    )
+    combined = {"conditions": dict(zip(conditions, pieces, strict=True)), "protocol": protocol}
+    out.write_text(json.dumps(combined, indent=2), encoding="utf-8")
+    print(f"wrote {out}")
+
+
 def check_result(path: Path) -> None:
     run(VALIDATE, ["result", str(path)])
 
@@ -164,19 +220,17 @@ def check_result(path: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["featurize", "train", "all", "validate"])
-    parser.add_argument(
-        "--data", default="datasets/tx_fingerprint/token_2048_3000scene.h5"
-    )
+    parser.add_argument("--data", default="datasets/tx_fingerprint/token_2048_3000scene.h5")
     parser.add_argument("--cache-dir", default="work/tx_fingerprint/token_cache")
     parser.add_argument(
         "--checkpoint-dir",
         default="work/tx_fingerprint/token_checkpoints",
         help="override this for smoke tests so formal checkpoints are not replaced",
     )
-    parser.add_argument(
-        "--backbone", default="models/facebook/dinov3-vits16-pretrain-lvd1689m"
-    )
+    parser.add_argument("--backbone", default="models/facebook/dinov3-vits16-pretrain-lvd1689m")
     parser.add_argument("--conditions", default=",".join(CONDITIONS))
+    parser.add_argument("--model-mode", choices=MODEL_MODES, default="train_new")
+    parser.add_argument("--formal-checkpoint-dir", default=FORMAL_CHECKPOINTS)
     parser.add_argument("--image-size", type=int, default=448)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--train-batch-size", type=int, default=2)
@@ -184,9 +238,7 @@ def main() -> int:
     parser.add_argument("--token-stride", type=int, default=1)
     parser.add_argument("--target-pfa", type=float, default=0.05)
     parser.add_argument("--seed", type=int, default=20261128)
-    parser.add_argument(
-        "--out", default="results/tx_fingerprint/token_cross_attention/all_channels.json"
-    )
+    parser.add_argument("--out", default="results/tx_fingerprint/token_cross_attention/all_channels.json")
     parser.add_argument("--overwrite", action="store_true")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument(
@@ -206,8 +258,10 @@ def main() -> int:
     if unknown:
         raise SystemExit(f"unknown conditions: {unknown}")
 
-    if args.stage in ("train", "all"):
+    if args.stage in ("train", "all") and args.model_mode == "train_new":
         guard_checkpoint_target(args)
+    if args.stage == "train" and args.model_mode != "train_new":
+        raise SystemExit("--model-mode use_formal_3000 supports the 'all' or 'validate' stage, not 'train'")
 
     if args.stage in ("featurize", "all"):
         for condition in conditions:
@@ -215,8 +269,11 @@ def main() -> int:
     if args.stage in ("train", "all", "validate"):
         for condition in conditions:
             validate_cache(args, condition)
-    if args.stage in ("train", "all"):
+    if args.stage in ("train", "all") and args.model_mode == "train_new":
         train(args, conditions)
+        check_result(ROOT / args.out)
+    elif args.stage == "all" and args.model_mode == "use_formal_3000":
+        evaluate_with_formal_checkpoints(args, conditions)
         check_result(ROOT / args.out)
 
     if args.stage == "validate":

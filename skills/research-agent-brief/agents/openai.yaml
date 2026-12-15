@@ -1,0 +1,4 @@
+interface:
+  display_name: "Research Agent Brief"
+  short_description: "Define a research agent with testable evidence"
+  default_prompt: "使用 $research-agent-brief 把这个实验需求转成可执行的 agent 规格：先复述目标、不执行、每次只问一个问题，再给出固定 DAG、信息契约、验收证据和可复用 skill。"

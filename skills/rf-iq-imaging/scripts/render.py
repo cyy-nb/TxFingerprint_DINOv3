@@ -5,8 +5,8 @@ Two modes:
   check   verify that rendering is deterministic and scale-preserving
 
 Rendering always uses the shared image functions in
-``src/txfpdinov3/data/tx_fp_images.py`` so a preview and a training input are
-produced by exactly the same code path.
+``src/txfpdinov3/data/tx_fp_images.py``. Export can then apply grayscale or
+pseudocolor for human viewing without changing the model image functions.
 """
 
 from __future__ import annotations
@@ -26,9 +26,7 @@ def project_root() -> Path:
     if override:
         return Path(override).resolve()
     for parent in Path(__file__).resolve().parents:
-        if (parent / "pyproject.toml").is_file() and (
-            parent / "scripts" / "tx_fingerprint"
-        ).is_dir():
+        if (parent / "pyproject.toml").is_file() and (parent / "scripts" / "tx_fingerprint").is_dir():
             return parent
     return Path.cwd().resolve()
 
@@ -63,10 +61,54 @@ def load_rows(path: Path, condition: str | None, rows: list[int], length: int) -
         return np.asarray(iq[index][:, :length], dtype=np.complex64)
 
 
-def to_png(image: torch.Tensor, path: Path) -> None:
+def available_conditions(path: Path) -> list[str]:
+    import h5py
+
+    with h5py.File(path, "r") as handle:
+        labels = sorted({v.decode() if isinstance(v, bytes) else str(v) for v in handle["condition"][:]})
+    if not labels or any(not label or any(not (c.isalnum() or c in "_-") for c in label) for label in labels):
+        raise SystemExit("dataset must have nonempty, filename-safe condition labels")
+    return labels
+
+
+def selected_row_labels(path: Path, condition: str | None, rows: list[int]) -> list[str] | None:
+    """Return filename suffixes from the experiment metadata when available."""
+    import h5py
+
+    with h5py.File(path, "r") as handle:
+        if not {"scene_id", "variant"}.issubset(handle):
+            return None
+        labels = np.arange(len(handle["iq"]), dtype=np.int64)
+        if condition is not None:
+            conditions = np.array(
+                [value.decode() if isinstance(value, bytes) else str(value) for value in handle["condition"][:]]
+            )
+            labels = np.nonzero(conditions == condition)[0]
+        selected = labels[np.asarray(rows, dtype=np.int64)]
+        scenes = np.asarray(handle["scene_id"][selected])
+        variants = [value.decode() if isinstance(value, bytes) else str(value) for value in handle["variant"][selected]]
+    return [f"scene{int(scene):04d}_{variant}" for scene, variant in zip(scenes, variants, strict=True)]
+
+
+def display_image(image: torch.Tensor, color_mode: str) -> torch.Tensor:
+    if color_mode == "native":
+        return image
+    weights = image.new_tensor([0.299, 0.587, 0.114])[:, None, None]
+    intensity = (image * weights).sum(dim=0).clamp(0, 1)
+    if color_mode == "grayscale":
+        return intensity.unsqueeze(0).repeat(3, 1, 1)
+    if color_mode != "color":
+        raise ValueError(f"unknown color mode: {color_mode}")
+    from matplotlib import colormaps
+
+    colors = colormaps["turbo"](intensity.detach().cpu().numpy())[..., :3].copy()
+    return torch.from_numpy(colors).permute(2, 0, 1).float()
+
+
+def to_png(image: torch.Tensor, path: Path, color_mode: str = "native") -> None:
     from PIL import Image
 
-    array = image.detach().cpu().clamp(0, 1)
+    array = display_image(image.detach().cpu().clamp(0, 1), color_mode)
     if array.shape[0] == 1:
         array = array.repeat(3, 1, 1)
     data = (array.permute(1, 2, 0).numpy() * 255.0).round().astype(np.uint8)
@@ -75,31 +117,60 @@ def to_png(image: torch.Tensor, path: Path) -> None:
 
 
 def export(args) -> int:
+    if args.condition == "all":
+        if args.npy or not args.data:
+            raise SystemExit("--condition all requires an HDF5 dataset via --data")
+        from copy import copy
+
+        conditions = available_conditions(resolve(args.data))
+        # Validate every selection before writing the first image.
+        for condition in conditions:
+            load_rows(resolve(args.data), condition, args.rows, args.length)
+        for condition in conditions:
+            selected = copy(args)
+            selected.condition = condition
+            selected.prefix = f"{args.prefix}_{condition}"
+            export(selected)
+        print(f"{len(conditions)} conditions, {len(conditions) * len(args.rows)} image(s) total")
+        return 0
     if args.npy:
         iq = np.load(args.npy).astype(np.complex64)
         if iq.ndim == 1:
             iq = iq[None, :]
+        row_labels = None
     else:
         if not args.data:
             raise SystemExit("provide --data or --npy")
-        iq = load_rows(resolve(args.data), args.condition, args.rows, args.length)
+        data_path = resolve(args.data)
+        iq = load_rows(data_path, args.condition, args.rows, args.length)
+        row_labels = selected_row_labels(data_path, args.condition, args.rows)
 
     tensor = torch.from_numpy(iq)
-    images = make_tx_fp_images(
-        tensor, representation=args.representation, image_size=args.image_size
-    )
+    images = make_tx_fp_images(tensor, representation=args.representation, image_size=args.image_size)
     out_dir = resolve(args.out_dir)
     for index in range(images.shape[0]):
-        target = out_dir / f"{args.prefix}_{index:04d}.png"
-        to_png(images[index], target)
+        suffix = row_labels[index] if row_labels is not None else f"{index:04d}"
+        stem = suffix if args.prefix == "scene" else f"{args.prefix}_{suffix}"
+        target = out_dir / f"{stem}.png"
+        to_png(images[index], target, args.color_mode)
         print(f"wrote {target}")
-    print(f"{images.shape[0]} image(s), representation={args.representation}, shape={tuple(images.shape)}")
+    print(
+        f"{images.shape[0]} image(s), representation={args.representation}, color_mode={args.color_mode}, shape={tuple(images.shape)}"
+    )
     return 0
 
 
 def check(args) -> int:
     if not args.data:
         raise SystemExit("provide --data")
+    if args.condition == "all":
+        from copy import copy
+
+        for condition in available_conditions(resolve(args.data)):
+            selected = copy(args)
+            selected.condition = condition
+            check(selected)
+        return 0
     iq = load_rows(resolve(args.data), args.condition, [0], args.length)
     tensor = torch.from_numpy(iq)
 
@@ -129,11 +200,17 @@ def main() -> int:
     for name in ("export", "check"):
         p = sub.add_parser(name)
         p.add_argument("--data", help="HDF5 dataset")
-        p.add_argument("--condition", help="select rows of this condition")
+        p.add_argument("--condition", help="select this condition, or all to export each dataset condition")
         p.add_argument("--npy", help="raw complex IQ array instead of HDF5")
         p.add_argument("--length", type=int, default=2048)
         p.add_argument("--image-size", type=int, default=448)
         p.add_argument("--representation", default="constellation_iq", choices=REPRESENTATIONS)
+        p.add_argument(
+            "--color-mode",
+            default="native",
+            choices=("native", "grayscale", "color"),
+            help="export appearance: original channels, grayscale, or Turbo pseudocolor; does not affect detection",
+        )
         p.add_argument("--rows", type=int, nargs="+", default=[0])
         p.add_argument("--out-dir", default="work/iq_images")
         p.add_argument("--prefix", default="scene")

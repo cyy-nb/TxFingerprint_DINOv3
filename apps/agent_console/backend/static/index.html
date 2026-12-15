@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TxFingerprint Agent Console</title>
+    <link rel="stylesheet" href="/static/styles.css?v=compact-history-2-20261215" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">TX</div>
+        <div class="brand-copy">
+          <p class="eyebrow">RF FINGERPRINT RESEARCH</p>
+          <h1>Agent Console</h1>
+          <p class="brand-subtitle">从信号生成到检测报告的可控实验工作台</p>
+        </div>
+      </div>
+      <div class="status-stack">
+        <span id="model-badge" class="badge neutral">model off</span>
+        <span id="health-badge" class="badge neutral">checking backend</span>
+        <button id="model-button" class="ghost" type="button">模型设置</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="panel history-panel">
+        <div class="panel-header history-header">
+          <div>
+            <p class="eyebrow">HISTORY</p>
+            <h2>历史任务</h2>
+            <p class="panel-subtitle">选择任务查看右侧结果</p>
+          </div>
+          <span id="run-count" class="badge neutral">0 runs</span>
+        </div>
+        <div class="history-body">
+          <button id="new-task-button" class="new-task-button" type="button">
+            <span aria-hidden="true">＋</span>
+            <span>新建任务</span>
+          </button>
+          <p id="history-notice" class="history-notice small" role="status" hidden></p>
+          <nav id="history-list" class="history-list" aria-label="历史任务列表">
+            <div class="history-empty muted small">还没有运行记录。先在中间选择技能并生成计划。</div>
+          </nav>
+        </div>
+      </aside>
+
+      <section class="panel control-panel command-panel">
+        <div class="control-header panel-header">
+          <div>
+            <p class="eyebrow">AGENT COMMAND</p>
+            <h2>给 Agent 发指令</h2>
+            <p class="panel-subtitle">选择技能、设置参数，然后生成待确认计划</p>
+          </div>
+        </div>
+
+        <div id="skill-selector" class="skill-selector" role="group" aria-label="选择技能">
+          <p class="muted small">正在加载技能目录…</p>
+        </div>
+
+        <section id="agent-controls" class="agent-controls" aria-label="技能参数">
+          <div id="skill-empty" class="skill-empty muted small">选择上方的技能，在这里设置具体要求。</div>
+          <div id="param-panel" class="param-panel" aria-labelledby="param-title" hidden>
+            <div class="control-heading">
+              <h3 id="param-title">设置技能参数</h3>
+              <p id="param-summary" class="muted small"></p>
+            </div>
+            <form id="skill-form" class="skill-form">
+              <label class="param-field preset-field">
+                <span class="param-label">运行规模 *</span>
+                <select id="skill-preset">
+                  <option value="smoke">smoke — 快速验证</option>
+                  <option value="formal">formal — 正式运行（可能高成本）</option>
+                </select>
+                <span class="param-help">formal 需要在执行前完成高成本二次确认。</span>
+              </label>
+              <div id="param-fields" class="param-fields"></div>
+              <div class="param-field skill-path">
+                <label class="param-label" for="output-mode">产物保存位置</label>
+                <select id="output-mode">
+                  <option value="auto">自动保存到默认任务目录</option>
+                  <option value="manual">自选保存目录</option>
+                </select>
+                <label id="output-path-field" class="param-field" hidden>
+                  <span class="param-label">保存到哪个目录 *</span>
+                  <input id="output-path" type="text" placeholder="例如 D:\实验结果" />
+                </label>
+                <p id="output-mode-help" class="param-help"></p>
+                <p id="output-file-help" class="param-help"></p>
+              </div>
+              <div id="param-errors" class="param-errors" hidden></div>
+              <div class="skill-actions">
+                <button id="skill-submit" type="submit">发送给 Agent 并生成计划</button>
+                <button id="skill-reset" class="ghost" type="button">重新选择</button>
+                <span class="muted small">下一步：在右侧输出区核对计划并确认执行。</span>
+              </div>
+            </form>
+            <details class="fixed-rules">
+              <summary>固定约束（不可修改）</summary>
+              <ul id="fixed-rules-list"></ul>
+            </details>
+          </div>
+        </section>
+      </section>
+
+      <section class="panel output-panel">
+        <div class="panel-header output-header">
+          <div class="output-heading">
+            <p class="eyebrow">RUN OUTPUT</p>
+            <h2>输出结果</h2>
+            <p id="output-subtitle" class="panel-subtitle">从左侧选择历史任务，或在中间发送新的指令。</p>
+          </div>
+          <div class="chat-header-actions">
+            <span id="output-status" class="badge neutral">未选择</span>
+            <button id="refresh-button" class="ghost" type="button">刷新</button>
+          </div>
+        </div>
+
+        <div id="chat-log" class="chat-log output-log">
+          <div class="chat-empty output-empty">
+            <span class="output-empty-mark" aria-hidden="true">TX</span>
+            <p>这里是 Agent 的计划、执行进度和结果。</p>
+            <p class="muted">从中间选择技能发送指令，或从左侧打开一条历史任务。</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="model-dialog" class="model-dialog">
+      <form id="model-form" class="model-form">
+        <div>
+          <p class="eyebrow">LLM CONNECTION</p>
+          <h2>模型设置</h2>
+          <p class="muted small">
+            OpenAI 兼容接口。Key 只保存在本机配置文件，不会回显到页面。
+          </p>
+        </div>
+        <label class="field">
+          <span>Base URL</span>
+          <input id="model-base-url" type="url" placeholder="https://api.example.com/v1" />
+        </label>
+        <label class="field">
+          <span>模型名</span>
+          <input id="model-name" type="text" placeholder="deepseek-chat / qwen-plus / qwen2.5:7b" />
+        </label>
+        <label class="field">
+          <span>API Key</span>
+          <input id="model-api-key" type="password" autocomplete="off" spellcheck="false" />
+        </label>
+        <label class="checkbox-row">
+          <input id="model-keep-key" type="checkbox" checked />
+          <span>保留已保存的 Key（留空时生效）</span>
+        </label>
+        <div id="model-status" class="model-status muted small">尚未检查模型连接。</div>
+        <div class="dialog-actions">
+          <button id="model-test" class="ghost" type="button">测试连接</button>
+          <button id="model-save" type="submit">保存并使用</button>
+          <button id="model-clear" class="ghost danger" type="button">清除配置</button>
+          <button id="model-close" class="ghost" type="button">关闭</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="delete-dialog" class="model-dialog delete-dialog" aria-labelledby="delete-title">
+      <form id="delete-form" class="model-form">
+        <div>
+          <p class="eyebrow">DELETE TASK</p>
+          <h2 id="delete-title">永久删除任务和全部数据</h2>
+          <p id="delete-task-name" class="muted small"></p>
+        </div>
+        <div class="delete-warning">
+          <strong>此操作不可恢复，不是只隐藏历史记录。</strong>
+          <p>将永久删除该任务目录中的所有数据、图片、报告、检查点、缓存、日志和证据，并移除任务与对话记录。</p>
+          <code id="delete-task-path" class="result-location"></code>
+          <p>其他任务和目录外的输入文件不会删除；若后续任务使用这里的数据，将无法再次读取。目录外产物需另行核对，系统不会擅自删除。</p>
+        </div>
+        <p id="delete-error" class="param-errors" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button id="delete-cancel" class="ghost" type="button" autofocus>取消</button>
+          <button id="delete-submit" class="delete-confirm-button" type="submit">确认删除</button>
+        </div>
+      </form>
+    </dialog>
+
+    <footer>
+      <span>仅绑定 127.0.0.1 · 科学结论由用户判断</span>
+      <span id="tool-count">工具注册表加载中</span>
+    </footer>
+
+    <script src="/static/app.js?v=report-line-chart-20261215"></script>
+  </body>
+</html>
