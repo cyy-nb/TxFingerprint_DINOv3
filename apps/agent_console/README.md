@@ -1,14 +1,100 @@
 # TxFingerprint Agent Console
 
-Local single-user web console for the RF fingerprint experiment. Select a skill,
-adjust its parameters, then confirm the generated plan in the conversation.
-Each run stores engineering evidence.
+Local single-user web console for the RF fingerprint experiment. Describe an
+experiment in **和 Agent 对话**. The model selected in **模型设置** interprets each
+request. The conversation shows questions and replies, while **输出结果** shows
+the plan, progress and artifacts. Use **参数面板 · 完整流程** to enter exact
+parameters manually or submit the complete workflow.
+
+In the parameter panel, select a skill, adjust its parameters, then click
+**提交任务**. Normal executable tasks start
+immediately after the server builds and validates the plan. Formal/high-cost
+tasks and custom transmitter-profile changes still require explicit confirmation
+of their exact configuration in the conversation. Blocked plans never run.
+Each run stores its plan and engineering evidence. Refreshing the page or opening
+history never executes a pending plan; older ordinary plans retain a single
+**执行** button without a checkbox or confirmation popup.
+
+API clients can opt in with `auto_execute: true` on
+`POST /api/skills/{skill_id}/plan`; the default remains plan-only. The server
+independently checks risk and profile changes, so this flag never authorizes a
+high-cost run. Explicit execution still requires the matching plan hash and,
+when applicable, high-cost confirmation.
+
+## Projects and conversations
+
+The sidebar organizes conversations into projects and a recent-conversations
+list. Create a project for an experiment, then use **新聊天** to start another
+conversation in that project. A conversation can contain multiple skill runs;
+their plans, results and artifacts appear chronologically in the conversation
+output, without a second history-navigation bar. Each task keeps its own status
+and explicit deletion confirmation.
+Creating a project or conversation never launches an experiment or creates
+signal data.
+
+Search the sidebar to find conversations. Conversation settings let you rename
+a conversation or move it into another project (or out of projects). Existing
+conversation history remains available as **历史会话** after upgrading. Project
+membership is organizational metadata: it does not move, copy or delete any
+dataset, checkpoint, report or run directory. Conversation menus close when the
+pointer leaves, on outside clicks, on keyboard focus leaving, or on Escape.
+**删除聊天** takes effect immediately without a second confirmation and removes the conversation from both sidebar
+lists, clearing its pending draft. It retains experiment files, runs and internal
+evidence links using a persistent soft-delete marker. **删除项目** also takes effect
+immediately, removing the project and all its conversations from both sidebar
+lists without moving them to **未分组**. Their server and browser parameter drafts
+are cleared; experiment files, runs and internal evidence associations remain
+intact using persistent soft-delete markers. If the current conversation is
+removed, the console switches to another available conversation or an empty
+workspace. Both operations
+are blocked while an experiment is running. The existing explicit task-data
+deletion confirmation remains separate because that operation deletes files.
+
+For panel-based skills, automatic input matching inside a project uses completed
+artifacts from that project, including its other conversations. If there is no
+matching artifact, select an input file explicitly or run the upstream skill.
+Conversations outside projects retain the existing global automatic matching.
+Manual paths can deliberately reference data outside the current project;
+projects are not a filesystem or security sandbox. Legacy free-text API input
+discovery is unchanged.
+
+Unsubmitted parameter drafts are remembered separately for each conversation in
+the same browser, including the preset and custom output destination. Switching
+conversations or refreshing the page does not submit or execute a draft.
+
+Projects and conversations are stored in the console's existing SQLite database
+under `output/agent_runs`. They are local history, not separate Git repositories,
+and are not published to GitHub.
+
+Workspace regression checks (no model training):
+
+```powershell
+conda run -n txfp_dinov3 python -m unittest apps.agent_console.tests.test_workspace -v
+node --test apps/agent_console/tests/test_workspace_frontend.cjs
+```
+
+In **信号生成** or **完整流程**, use **生成信道** to toggle AWGN and
+Rayleigh and enter the Rician K values in dB. For a K=15-only dataset, clear
+both checkboxes and enter `15`. The new dataset uses local Sig53 baseband.
+The Web Agent does not apply an implicit five-channel default. If generation
+channels are missing, chat asks one question and the panel requires an explicit
+selection. The full pipeline uses the exact planned channels to populate
+imaging and detection, and defaults both to every generated channel unless the
+user narrows their scope. Adding a channel appends it to the current selection;
+changing a K value replaces only the selected old value. Completion summaries
+and result tables are built from the channels recorded in that run, including
+custom K.
+
+Each conversation has its own pending-request state. While one conversation is
+waiting for the model or planning a task, another conversation can still be
+selected and used. Cloud-model conversations can progress concurrently; local
+model requests remain serialized to protect GPU memory.
 
 IQ imaging and fingerprint detection can match a dataset from a completed
 Web Agent task or use a manually supplied file path. Reporting likewise accepts
 a matched or manually supplied detection result. The plan shows the selected
 input path before execution. Use the all-channels checkbox in detection to
-select all five channels, or select an individual subset.
+select every channel in the selected dataset, or select a subset.
 
 Fingerprint detection exposes a model-source selector:
 
@@ -44,23 +130,20 @@ Reports include a `report/line_chart.png` figure with AUC, detection rate (PD),
 and measured false-alarm rate (PFA) in three panels. Each channel is a separate
 line across the six fingerprint categories, including reports for a single
 channel. Heatmap metric selection does not remove any of these three panels.
+The chart uses muted colors and distinct markers, thicker lines, horizontal
+gridlines, a bottom legend, and three-decimal endpoint labels. Only AUC shows
+the chance baseline at 0.5. Presentation changes do not modify result values;
+existing completed report files are not overwritten by an update.
 The markdown report embeds the chart. The chat bubble previews up to two PNGs,
 prioritizing the line chart, followed by IQ previews and heatmaps. Click a preview
 to open the full image; all files remain in the collapsed artifact list.
 
-Signal generation always creates an independent fresh pool for the requested
-number of waveforms, for both standalone and complete-flow runs and both presets.
-The original 600-waveform base pool has been removed at the user's request.
-Extension requests and legacy plans without independent generation are rejected.
-An identical seed and configuration remain reproducible; each new request writes
-to a new run directory.
-
-The signal-synthesis form also exposes a modulation selector. Each dataset uses
-exactly one TorchSig constellation selected by the user (`qpsk` by default, plus
-BPSK, higher-order PSK/QAM/APSK, ASK, and OOK). The selected modulation is written
-to both the source-pool metadata and dataset attributes. The existing contract and
-dual-DINOv3 fingerprint protocol are unchanged; changing modulation creates a new
-scientific comparison rather than reproducing the QPSK baseline.
+Standalone signal generation and the complete workflow read baseband IQ from
+the local Sig53 clean training split under `datasets/sig53/`. The modulation
+selector lists the categories and sample counts in that dataset. Each plan uses
+one modulation, with QPSK as the default. Ask for all 53 modulations in chat to
+prepare separate plans by category. Each plan records the source selection and
+writes derived outputs to its own run directory after confirmation.
 
 ## What Works
 
@@ -103,6 +186,32 @@ conda run -n txfp_dinov3 pip install -e ".[agent]"
 
 ## Run
 
+### Windows one-click launch
+
+After installing the environment, double-click `Start Web Agent.cmd` in the
+repository root. It starts a hidden background server, waits until the local
+health check passes, then opens the default browser. Repeated launches reuse
+the running server instead of starting duplicates. Closing the browser does
+not stop the server; restarting Windows does. No experiment starts automatically.
+
+To create a desktop shortcut (one time), run from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File apps/agent_console/start.ps1 -InstallShortcut
+```
+
+If Conda is not found automatically, append
+`-CondaExe "C:\your-conda\Scripts\conda.exe"`. The shortcut remembers this path
+and the checkout location. Recreate it if either is moved. The execution-policy
+option applies only to this launcher process; it does not change Windows policy.
+Startup failures show diagnostics; server logs are under
+`output/agent_console_service/launcher_*/`. An occupied port belonging to a
+different service or checkout is reported, not killed or reused. For diagnostics,
+`-NoBrowser` checks/starts the service without opening a browser; `-Port 8766`
+uses another loopback port. The default remains `127.0.0.1:8765`.
+
+### Terminal launch
+
 From the repository root:
 
 ```powershell
@@ -124,8 +233,8 @@ installation and copying skills to `~/.codex/skills` are not required for the we
 4. The result shows the report path, heatmaps, and the AUC/PD/PFA line chart.
 
 This first task needs only CPU and bundled result JSON. It summarizes the
-published result; new data and model training are separate tasks. Signal
-generation also runs on CPU and always synthesizes fresh waveforms. Detection
+published result; new data and model training are separate tasks. Constructing
+derived datasets from local Sig53 also runs on CPU. Detection
 needs the gated DINOv3 backbone: accept its license, run `hf auth login`, then
 `python scripts/common/download_backbone.py`. Use a CUDA-capable GPU for the
 validated detector workflow. Start with the smoke preset before larger runs.
@@ -139,6 +248,45 @@ No model connection is needed for skill buttons and parameter panels. Optional
 model URL, key, and name can be configured in **模型设置**. Each user supplies their
 own credentials. The local settings file is `output/agent_console_model.json`;
 generated data, settings, logs, and SQLite history are ignored by Git.
+
+### Cloud / local model switching
+
+In **模型设置**, choose **云端模型** or **本地 Ollama**, then click
+**使用已保存配置** (or **保存并使用** after editing). Merely changing the
+dropdown does not change the active provider. The cloud URL, model and key stay
+in the original `output/agent_console_model.json`; local settings and the active
+provider are separate in `output/agent_console_model_profiles.json`. Cloud keys
+are never inherited by local requests. No API returns a key.
+
+The local preset is `qwen3.5:4b` at `http://127.0.0.1:11434/v1`, without a key.
+It uses Ollama's native JSON API, disables thinking for intent routing, and
+keeps the model cached for 10 idle minutes (`keep_alive: "10m"`). Context is limited
+to 8192 tokens. Consecutive requests reuse loaded weights and Ollama's prompt cache.
+Opening the console with the local provider active starts an empty Ollama chat
+request in the background with the same context and cache settings. The page
+remains usable during this preload. Switching to a saved local model also
+preloads it. A message sent during preload waits for loading to finish.
+Local requests are paused during experiments. An experiment waits for any in-flight
+local request, unloads the models used by this Web Agent, and verifies they are
+absent from Ollama's loaded-model list before executing any experiment command.
+Failure to confirm unloading prevents execution. The key-free registry at
+`output/agent_runs/local_model_sessions.json` survives Web Agent restarts and
+provider switches. Idle expiry also releases the model. Opening the page starts
+a cold load earlier. Once weights are loaded, a new message can reuse them until
+idle expiry or experiment startup.
+
+On this installation, Ollama and weights are under `D:\AI\Ollama`, with weights
+in its `models` subdirectory. The desktop launcher also starts the loopback-only
+Ollama service if `output/agent_console_local_runtime.json` exists. It contains
+`executable` and `models_dir` absolute paths and is machine-local, not committed.
+Optional `llm_library`, `flash_attention` and `kv_cache_type` fields select the
+machine's Ollama backend. This GTX 1660 Ti installation uses `cuda_v12`, Flash
+Attention off, and `f16` cache for compatibility. Ollama cloud features are disabled;
+this does not affect the Web Agent's separate cloud-provider configuration.
+Other clones need their own Ollama installation and model download; they do not
+require this machine's D-drive layout. The service starts without loading a model;
+after a request its GPU model memory remains cached until idle expiry or the next
+experiment. No Windows startup task is added.
 
 ### Troubleshooting startup
 
@@ -228,9 +376,8 @@ Engineering success is not scientific success. The manifest keeps
 
 ## Current Boundary
 
-- Signal synthesis supports one user-selected modulation per independent dataset;
-  the default remains QPSK. Profiles, splits, channels, variants, contracts, and
-  the dual-DINOv3 detection definition are unchanged.
+- Each new experiment dataset uses one user-selected local Sig53 modulation.
+  The QPSK default uses the existing transmitter profile and detection protocol.
 - The model planner only classifies intent. If `AGENT_MODEL_*` is unset or the
   model fails validation, the keyword heuristic still recognizes pipeline,
   signal synthesis, IQ imaging, detection, and report requests.

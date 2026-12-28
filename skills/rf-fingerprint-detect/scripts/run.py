@@ -16,6 +16,8 @@ import sys
 import uuid
 from pathlib import Path
 
+from txfpdinov3.channel_conditions import ordered_conditions, parse_conditions
+
 
 def project_root() -> Path:
     """Locate the experiment repository from an env var or by walking upward."""
@@ -45,7 +47,6 @@ def contracts_validate() -> Path:
 
 
 VALIDATE = contracts_validate()
-CONDITIONS = ("awgn", "rayleigh", "rician_k0", "rician_k6", "rician_k12")
 FORMAL_DATA = "datasets/tx_fingerprint/token_2048_3000scene.h5"
 FORMAL_CHECKPOINTS = "work/tx_fingerprint/token_checkpoints"
 MODEL_MODES = ("train_new", "use_formal_3000")
@@ -149,9 +150,7 @@ def train(args, conditions: list[str]) -> None:
     run(TX / "22_token_cross_attention.py", cmd)
 
 
-def evaluate_with_formal_checkpoints(args, conditions: list[str]) -> None:
-    predict = Path(__file__).resolve().with_name("predict.py")
-    checkpoint_root = resolve(args.formal_checkpoint_dir)
+def check_formal_checkpoints(checkpoint_root: Path, conditions: list[str]) -> None:
     missing = [
         str(checkpoint_root / f"{condition}.pt")
         for condition in conditions
@@ -159,6 +158,12 @@ def evaluate_with_formal_checkpoints(args, conditions: list[str]) -> None:
     ]
     if missing:
         raise SystemExit(f"formal checkpoints are missing: {missing}")
+
+
+def evaluate_with_formal_checkpoints(args, conditions: list[str]) -> None:
+    predict = Path(__file__).resolve().with_name("predict.py")
+    checkpoint_root = resolve(args.formal_checkpoint_dir)
+    check_formal_checkpoints(checkpoint_root, conditions)
 
     out = resolve(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -228,7 +233,7 @@ def main() -> int:
         help="override this for smoke tests so formal checkpoints are not replaced",
     )
     parser.add_argument("--backbone", default="models/facebook/dinov3-vits16-pretrain-lvd1689m")
-    parser.add_argument("--conditions", default=",".join(CONDITIONS))
+    parser.add_argument("--conditions", default="all", help="all dataset conditions, or a comma-separated subset")
     parser.add_argument("--model-mode", choices=MODEL_MODES, default="train_new")
     parser.add_argument("--formal-checkpoint-dir", default=FORMAL_CHECKPOINTS)
     parser.add_argument("--image-size", type=int, default=448)
@@ -253,15 +258,26 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    conditions = [c for c in args.conditions.split(",") if c]
-    unknown = [c for c in conditions if c not in CONDITIONS]
-    if unknown:
-        raise SystemExit(f"unknown conditions: {unknown}")
+    import h5py
+
+    try:
+        with h5py.File(resolve(args.data), "r") as handle:
+            available = ordered_conditions(handle["condition"].asstr()[:])
+        conditions = available if args.conditions == "all" else list(parse_conditions(args.conditions))
+        if not conditions:
+            parser.error("the dataset contains no channel conditions")
+        missing = set(conditions).difference(available)
+        if missing:
+            parser.error(f"conditions absent from the dataset: {sorted(missing)}")
+    except (OSError, KeyError, ValueError) as error:
+        parser.error(str(error))
 
     if args.stage in ("train", "all") and args.model_mode == "train_new":
         guard_checkpoint_target(args)
     if args.stage == "train" and args.model_mode != "train_new":
         raise SystemExit("--model-mode use_formal_3000 supports the 'all' or 'validate' stage, not 'train'")
+    if args.stage == "all" and args.model_mode == "use_formal_3000":
+        check_formal_checkpoints(resolve(args.formal_checkpoint_dir), conditions)
 
     if args.stage in ("featurize", "all"):
         for condition in conditions:

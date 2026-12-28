@@ -4,7 +4,8 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>TxFingerprint Agent Console</title>
-    <link rel="stylesheet" href="/static/styles.css?v=compact-history-2-20261215" />
+    <link rel="stylesheet" href="/static/styles.css?v=failure-diagnostics" />
+    <link rel="stylesheet" href="/static/workspace.css?v=chat-modes" />
   </head>
   <body>
     <header class="topbar">
@@ -19,41 +20,86 @@
       <div class="status-stack">
         <span id="model-badge" class="badge neutral">model off</span>
         <span id="health-badge" class="badge neutral">checking backend</span>
-        <button id="model-button" class="ghost" type="button">模型设置</button>
       </div>
     </header>
 
     <main class="layout">
-      <aside class="panel history-panel">
-        <div class="panel-header history-header">
-          <div>
-            <p class="eyebrow">HISTORY</p>
-            <h2>历史任务</h2>
-            <p class="panel-subtitle">选择任务查看右侧结果</p>
-          </div>
-          <span id="run-count" class="badge neutral">0 runs</span>
-        </div>
-        <div class="history-body">
-          <button id="new-task-button" class="new-task-button" type="button">
-            <span aria-hidden="true">＋</span>
-            <span>新建任务</span>
+      <aside class="panel workspace-sidebar" aria-label="项目和聊天导航">
+        <div class="sidebar-tools">
+          <button id="new-chat-button" class="new-chat-button" type="button">
+            <span aria-hidden="true">＋</span><span>新聊天</span>
           </button>
-          <p id="history-notice" class="history-notice small" role="status" hidden></p>
-          <nav id="history-list" class="history-list" aria-label="历史任务列表">
-            <div class="history-empty muted small">还没有运行记录。先在中间选择技能并生成计划。</div>
+          <label class="workspace-search">
+            <span class="sr-only">搜索聊天或项目</span>
+            <input id="workspace-search" type="search" placeholder="搜索聊天或项目" autocomplete="off" />
+          </label>
+        </div>
+        <div class="sidebar-scroll">
+          <div class="sidebar-section-heading">
+            <h2>项目</h2>
+            <button id="new-project-button" class="sidebar-icon-button" type="button" aria-label="新建项目" title="新建项目">＋</button>
+          </div>
+          <p id="project-context" class="sidebar-hint">新聊天将保存在未分组中</p>
+          <nav id="project-list" class="project-list" aria-label="项目列表"></nav>
+          <div class="sidebar-section-heading recent-heading"><h2>最近聊天</h2></div>
+          <nav id="thread-list" class="thread-list" aria-label="最近聊天列表">
+            <p class="sidebar-hint">正在加载聊天…</p>
           </nav>
+        </div>
+        <div class="sidebar-footer">
+          <p id="workspace-notice" class="workspace-notice small" role="status" aria-live="polite" hidden></p>
+          <button id="model-button" class="ghost sidebar-model-button" type="button">模型设置</button>
+          <span class="sidebar-hint">项目只整理聊天，不移动实验文件</span>
         </div>
       </aside>
 
+      <section class="main-workspace" aria-label="当前聊天工作区">
+        <header class="workspace-context">
+          <div>
+            <p id="current-project-label" class="eyebrow">未分组</p>
+            <h2 id="current-thread-title">正在加载聊天…</h2>
+            <p id="thread-summary" class="panel-subtitle">用对话描述实验需求。</p>
+          </div>
+          <button id="new-task-button" class="ghost" type="button">发消息</button>
+        </header>
+        <p id="connection-notice" class="workspace-feedback small" role="status" aria-live="polite" hidden></p>
+        <p id="history-notice" class="history-notice small" role="status" hidden></p>
+        <div class="workspace-panels">
       <section class="panel control-panel command-panel">
         <div class="control-header panel-header">
           <div>
-            <p class="eyebrow">AGENT COMMAND</p>
-            <h2>给 Agent 发指令</h2>
-            <p class="panel-subtitle">选择技能、设置参数，然后生成待确认计划</p>
+            <h2>和 Agent 对话</h2>
+            <p id="chat-model-label" class="panel-subtitle">正在读取模型设置…</p>
+            <p id="model-warmup-status" class="panel-subtitle" role="status" hidden></p>
           </div>
+          <select id="chat-mode" class="chat-mode-select" aria-label="聊天模式">
+            <option value="auto">自动</option>
+            <option value="conversation">只聊天</option>
+          </select>
         </div>
 
+        <div class="agent-dialogue">
+          <div id="dialogue-log" class="chat-log dialogue-log" role="log" aria-label="对话消息" aria-relevant="additions"></div>
+          <form id="chat-form" class="agent-composer">
+            <div id="chat-examples" class="chat-examples" role="group" aria-label="填入示例消息" hidden>
+              <button type="button" data-chat-prompt="我想生成一批 QPSK 信号">生成信号</button>
+              <button type="button" data-chat-prompt="用最近的信号数据画 AWGN 星座图">画星座图</button>
+              <button type="button" data-chat-prompt="我想用已有数据做指纹检测">指纹检测</button>
+            </div>
+            <div class="chat-input-box">
+              <label class="sr-only" for="chat-message">给 Agent 发消息</label>
+              <textarea id="chat-message" rows="1" maxlength="4000" placeholder="聊聊你的问题，或描述你想做的实验…" required disabled></textarea>
+              <button id="chat-hint-fill" class="chat-hint-fill" type="button" title="点击填入，或在输入框内按 Tab" hidden></button>
+              <button id="chat-send" class="chat-send-button" type="submit" aria-label="发送消息" title="发送消息" disabled>
+                <span aria-hidden="true">↑</span>
+              </button>
+            </div>
+            <p id="chat-feedback" class="chat-feedback" role="status"></p>
+          </form>
+        </div>
+
+        <details id="manual-controls" class="manual-controls">
+          <summary>参数面板 · 完整流程</summary>
         <div id="skill-selector" class="skill-selector" role="group" aria-label="选择技能">
           <p class="muted small">正在加载技能目录…</p>
         </div>
@@ -90,9 +136,9 @@
               </div>
               <div id="param-errors" class="param-errors" hidden></div>
               <div class="skill-actions">
-                <button id="skill-submit" type="submit">发送给 Agent 并生成计划</button>
+                <button id="skill-submit" type="submit">提交任务</button>
                 <button id="skill-reset" class="ghost" type="button">重新选择</button>
-                <span class="muted small">下一步：在右侧输出区核对计划并确认执行。</span>
+                <span class="muted small">普通任务直接运行；正式、高成本或自定义指纹配置任务需先核对计划并确认。</span>
               </div>
             </form>
             <details class="fixed-rules">
@@ -101,17 +147,18 @@
             </details>
           </div>
         </section>
+        </details>
       </section>
 
       <section class="panel output-panel">
         <div class="panel-header output-header">
           <div class="output-heading">
-            <p class="eyebrow">RUN OUTPUT</p>
+            <p class="eyebrow">CONVERSATION OUTPUT</p>
             <h2>输出结果</h2>
-            <p id="output-subtitle" class="panel-subtitle">从左侧选择历史任务，或在中间发送新的指令。</p>
+            <p id="output-subtitle" class="panel-subtitle">本聊天的计划、进度和结果按时间显示在这里。</p>
           </div>
           <div class="chat-header-actions">
-            <span id="output-status" class="badge neutral">未选择</span>
+            <span id="output-status" class="badge neutral">暂无任务</span>
             <button id="refresh-button" class="ghost" type="button">刷新</button>
           </div>
         </div>
@@ -120,11 +167,32 @@
           <div class="chat-empty output-empty">
             <span class="output-empty-mark" aria-hidden="true">TX</span>
             <p>这里是 Agent 的计划、执行进度和结果。</p>
-            <p class="muted">从中间选择技能发送指令，或从左侧打开一条历史任务。</p>
+            <p class="muted">Agent 准备好任务后，计划会显示在这里。</p>
           </div>
         </div>
       </section>
+        </div>
+      </section>
     </main>
+
+    <dialog id="workspace-dialog" class="model-dialog" aria-labelledby="workspace-dialog-title">
+      <form id="workspace-form" class="model-form">
+        <div><h2 id="workspace-dialog-title">新建项目</h2><p id="workspace-dialog-description" class="muted small"></p></div>
+        <label class="field"><span id="workspace-name-label">项目名称</span><input id="workspace-name" type="text" maxlength="80" required /></label>
+        <p id="workspace-form-error" class="param-errors" role="alert" hidden></p>
+        <div class="dialog-actions"><button id="workspace-form-cancel" class="ghost" type="button">取消</button><button id="workspace-form-submit" type="submit">保存</button></div>
+      </form>
+    </dialog>
+
+    <dialog id="move-thread-dialog" class="model-dialog" aria-labelledby="move-thread-title">
+      <form id="move-thread-form" class="model-form">
+        <div><h2 id="move-thread-title">移动聊天到项目</h2><p id="move-thread-description" class="muted small"></p></div>
+        <label class="field"><span>目标项目</span><select id="move-thread-project"></select></label>
+        <p class="muted small">只修改聊天归组，不移动或删除已有实验文件。</p>
+        <p id="move-thread-error" class="param-errors" role="alert" hidden></p>
+        <div class="dialog-actions"><button id="move-thread-cancel" class="ghost" type="button">取消</button><button id="move-thread-submit" type="submit">移动</button></div>
+      </form>
+    </dialog>
 
     <dialog id="model-dialog" class="model-dialog">
       <form id="model-form" class="model-form">
@@ -135,6 +203,11 @@
             OpenAI 兼容接口。Key 只保存在本机配置文件，不会回显到页面。
           </p>
         </div>
+        <label class="field">
+          <span>模型来源（分别保存，切换不会删除另一份配置）</span>
+          <select id="model-provider"><option value="cloud">云端模型</option><option value="local">本地 Ollama</option></select>
+        </label>
+        <p id="model-provider-help" class="muted small"></p>
         <label class="field">
           <span>Base URL</span>
           <input id="model-base-url" type="url" placeholder="https://api.example.com/v1" />
@@ -155,6 +228,7 @@
         <div class="dialog-actions">
           <button id="model-test" class="ghost" type="button">测试连接</button>
           <button id="model-save" type="submit">保存并使用</button>
+          <button id="model-select" class="ghost" type="button">使用已保存配置</button>
           <button id="model-clear" class="ghost danger" type="button">清除配置</button>
           <button id="model-close" class="ghost" type="button">关闭</button>
         </div>
@@ -187,6 +261,7 @@
       <span id="tool-count">工具注册表加载中</span>
     </footer>
 
-    <script src="/static/app.js?v=report-line-chart-20261215"></script>
+    <script src="/static/workspace.js?v=chat-message-sync"></script>
+    <script src="/static/app.js?v=chat-message-sync"></script>
   </body>
 </html>

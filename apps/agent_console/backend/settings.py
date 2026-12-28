@@ -17,6 +17,7 @@ class Settings:
     model_base_url: str = ""
     model_api_key: str = ""
     model_name: str = ""
+    model_provider: str = "cloud"
     host: str = "127.0.0.1"
     port: int = 8765
 

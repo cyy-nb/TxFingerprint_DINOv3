@@ -40,11 +40,14 @@ class MaintenanceTests(unittest.TestCase):
         self.store.update_plan(pending_with_data["id"], {})
         pending_file = Path(pending_with_data["run_dir"]) / "existing.json"
         pending_file.write_text("{}", encoding="utf-8")
-        self.store.add_chat_message("main", "user", "chat", "old request")
+        executable = self.store.create_run("ready", {"executable": True})
+        blocked = self.store.create_run("blocked", {"blockers": ["missing input"]})
+        self.store.add_chat_message("main", "user", "chat", "experiment discussion")
         self.store.add_chat_message("main", "assistant", "plan", "old plan", plan["id"])
         self.store.add_chat_message("main", "assistant", "complete", "result", completed["id"])
         self.store.add_chat_message("main", "assistant", "error", "diagnostic", failed["id"])
         self.store.save_thread_draft("main", {"run_id": plan["id"]})
+        self.store.save_thread_draft("in_progress", {"skill": "iq_imaging"})
 
         preview = cleanup(self.runs_root, self.test_root)
         self.assertEqual(preview["empty_plan_ids"], [plan["id"]])
@@ -59,9 +62,12 @@ class MaintenanceTests(unittest.TestCase):
         self.assertFalse(self.test_root.exists())
         self.assertEqual(completed_file.read_bytes(), b"preserve")
         self.assertTrue(pending_file.exists())
+        self.assertIsNotNone(self.store.get_run(executable["id"]))
+        self.assertIsNotNone(self.store.get_run(blocked["id"]))
         self.assertEqual(self.store.get_run(failed["id"])["status"], "failed")
-        self.assertEqual([message["kind"] for message in self.store.list_chat_messages("main")], ["complete", "error"])
+        self.assertEqual([message["kind"] for message in self.store.list_chat_messages("main")], ["chat", "complete", "error"])
         self.assertIsNone(self.store.get_thread_draft("main"))
+        self.assertEqual(self.store.get_thread_draft("in_progress"), {"skill": "iq_imaging"})
         self.assertTrue(Path(result["report_path"]).is_file())
 
     def test_cleanup_refuses_active_run(self) -> None:
@@ -74,7 +80,9 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.store.get_run(run["id"])["status"], "running")
 
     def test_cleanup_still_removes_obsolete_dialogue_when_test_tree_is_locked(self) -> None:
-        self.store.add_chat_message("main", "user", "chat", "old request")
+        plan = self.store.create_run("obsolete", {})
+        self.store.update_plan(plan["id"], {})
+        self.store.add_chat_message("main", "assistant", "plan", "old plan", plan["id"])
         real_rmtree = shutil.rmtree
 
         def guarded_rmtree(path, *args, **kwargs):

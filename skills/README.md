@@ -1,5 +1,18 @@
 # RF Fingerprint Skills
 
+## Unified entry point
+
+Use [`rf-fingerprint-agent`](rf-fingerprint-agent/SKILL.md) as the single
+user-facing skill. It interprets natural-language requests, selects only the
+required internal functions, searches only the current project for validated
+inputs, stops at the first failed command or contract check, and returns a run
+checklist with commands, exit codes, artifacts, validations, logs, and failure
+reasons.
+
+The stage skill directories remain as internal implementation modules and
+backward-compatible references. They are not separate choices for the unified
+agent.
+
 Four composable stages, one shared contract, and one fixed DAG orchestrator. Each
 stage reads and writes files, so it can run alone or be chained; no stage imports
 another's internals.

@@ -98,6 +98,10 @@ Dataset:
 - Every scene maps to exactly one split and one base waveform, and no base
   waveform appears in two splits.
 - Every scene/condition pair contains all seven variants.
+- For a dataset with `k_dbs` metadata, check that each scene covers AWGN,
+  Rayleigh, and every declared Rician K condition. Verify the channel labels
+  and per-capture K values against the declared list. Legacy datasets without
+  `k_dbs` use the published channel names.
 - `all_on` activates all six features; each `without_X` deactivates only `X`.
 
 Token cache:

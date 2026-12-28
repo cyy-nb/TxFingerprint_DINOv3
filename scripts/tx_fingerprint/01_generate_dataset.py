@@ -22,6 +22,10 @@ from pathlib import Path
 import h5py
 import numpy as np
 
+from txfpdinov3.channel_conditions import (
+    DEFAULT_K_DBS, REFERENCE_CONDITIONS, condition_k_dbs, condition_names,
+    parse_conditions, parse_k_dbs, rician_k_db,
+)
 from txfpdinov3.data import channels, impairments
 from txfpdinov3.data.transmitter_profiles import (
     default_profile,
@@ -56,20 +60,12 @@ def transmitter_profile(profile_path: str | None = None) -> dict:
     return load_profile(profile_path)
 
 
-def condition_specs(k_values: list[float]) -> list[dict]:
-    specs = [
-        {"name": "awgn", "channel": "awgn", "k_db": float("nan")},
-        {"name": "rayleigh", "channel": "rayleigh", "k_db": float("nan")},
+def condition_specs(names: tuple[str, ...]) -> list[dict]:
+    return [
+        {"name": name, "channel": name, "k_db": float("nan")} if name in REFERENCE_CONDITIONS
+        else {"name": name, "channel": "rician", "k_db": rician_k_db(name)}
+        for name in names
     ]
-    for k_db in k_values:
-        specs.append(
-            {
-                "name": f"rician_k{k_db:g}",
-                "channel": "rician",
-                "k_db": float(k_db),
-            }
-        )
-    return specs
 
 
 def channel_taps(spec: dict, rayleigh_taps: np.ndarray, los_phase: float) -> np.ndarray | None:
@@ -117,7 +113,9 @@ def main() -> None:
     parser.add_argument("--snr-db", type=float, default=10.0)
     parser.add_argument("--tau-rms-us", type=float, default=5.0)
     parser.add_argument("--taps", type=int, default=20)
-    parser.add_argument("--k-dbs", default="0,6,12")
+    channel_args = parser.add_mutually_exclusive_group()
+    channel_args.add_argument("--k-dbs", default="0,6,12")
+    channel_args.add_argument("--dataset-conditions", help="exact comma-separated channel conditions")
     parser.add_argument("--seed", type=int, default=20261122)
     parser.add_argument(
         "--profile",
@@ -129,6 +127,11 @@ def main() -> None:
     )
     parser.add_argument("--out", default="datasets/tx_fingerprint/formal_2048_600scene.h5")
     args = parser.parse_args()
+    try:
+        names = (parse_conditions(args.dataset_conditions) if args.dataset_conditions is not None
+                 else condition_names(parse_k_dbs(args.k_dbs)))
+    except ValueError as error:
+        parser.error(str(error))
 
     clean_path = Path(args.clean)
     if not clean_path.exists():
@@ -162,12 +165,8 @@ def main() -> None:
         ]
     )
 
-    k_values = [float(v) for v in args.k_dbs.split(",") if v.strip()]
-    if k_values != [0.0, 6.0, 12.0]:
-        raise SystemExit(
-            "the published contract supports exactly Rician K=0,6,12 dB; custom K values require a new contract version"
-        )
-    specs = condition_specs(k_values)
+    k_values = condition_k_dbs(names)
+    specs = condition_specs(names)
     masks = build_detection_masks()
     n_scenes = args.scenes
     n_conditions = len(specs)
@@ -176,9 +175,10 @@ def main() -> None:
 
     iq_out = np.empty((total, args.length), dtype=np.complex64)
     scene_out = np.empty(total, dtype=np.int32)
-    condition_out = np.empty(total, dtype="S24")
+    condition_width = max(24, max(len(spec["name"]) for spec in specs))
+    condition_out = np.empty(total, dtype=f"S{condition_width}")
     channel_out = np.empty(total, dtype="S8")
-    k_out = np.empty(total, dtype=np.float32)
+    k_out = np.empty(total, dtype=np.float32 if k_values == DEFAULT_K_DBS else np.float64)
     split_out = np.empty(total, dtype=np.int8)
     base_out = np.empty(total, dtype=np.int32)
     variant_out = np.empty(total, dtype="S32")
@@ -282,6 +282,8 @@ def main() -> None:
         handle.attrs["tau_rms_us"] = args.tau_rms_us
         handle.attrs["num_taps"] = args.taps
         handle.attrs["k_dbs"] = k_values
+        if args.dataset_conditions is not None:
+            handle.attrs["dataset_conditions"] = np.array(names, dtype=f"S{condition_width}")
         handle.attrs["receiver_model"] = "none"
         handle.attrs["raw_iq_grid"] = [64, 32]
         handle.attrs["image_size"] = 448

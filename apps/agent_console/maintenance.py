@@ -31,8 +31,11 @@ def cleanup(runs_root: Path, test_root: Path, *, apply: bool = False) -> dict[st
         automatic_runs = "AND output_parent IS NULL" if "output_parent" in columns else ""
         empty_runs: list[sqlite3.Row] = []
         for row in connection.execute(
-            f"SELECT id,run_dir FROM runs WHERE status IN ('planned','draft') {automatic_runs}"
+            f"SELECT id,run_dir,plan_json FROM runs WHERE status IN ('planned','draft') {automatic_runs}"
         ):
+            plan = json.loads(row["plan_json"] or "{}")
+            if any(plan.get(key) for key in ("executable", "steps", "config", "blockers", "contract_checks")):
+                continue
             if not RUN_ID_PATTERN.fullmatch(row["id"]):
                 raise ValueError(f"invalid run ID: {row['id']}")
             path = Path(row["run_dir"])
@@ -41,18 +44,10 @@ def cleanup(runs_root: Path, test_root: Path, *, apply: bool = False) -> dict[st
             entries = checked_tree(path, runs_root)
             if not any(entry.is_file() for entry in entries):
                 empty_runs.append(row)
-        obsolete_chat = """
-            (NOT (kind IN ('complete','error') AND run_id IN (
-                SELECT id FROM runs WHERE status IN ('completed','failed')
-            )) OR run_id IS NULL)
-        """
-        if "output_parent" in columns:
-            obsolete_chat += """
-                AND (run_id IS NULL OR run_id NOT IN (
-                    SELECT id FROM runs WHERE status='planned' AND output_parent IS NOT NULL
-                ))
-            """
-        chat_count = connection.execute(f"SELECT count(*) FROM chat_messages WHERE {obsolete_chat}").fetchone()[0]
+        chat_count = sum(
+            connection.execute("SELECT count(*) FROM chat_messages WHERE run_id=?", (row["id"],)).fetchone()[0]
+            for row in empty_runs
+        )
         test_entries = checked_tree(test_root, test_root.parent)
         test_files = [entry for entry in test_entries if entry.is_file()]
         report = {
@@ -79,9 +74,10 @@ def cleanup(runs_root: Path, test_root: Path, *, apply: bool = False) -> dict[st
                 shutil.rmtree(path)
             connection.execute("DELETE FROM events WHERE run_id=?", (row["id"],))
             connection.execute("DELETE FROM chat_messages WHERE run_id=?", (row["id"],))
+            connection.execute(
+                "UPDATE chat_threads SET draft_json=NULL WHERE json_extract(draft_json, '$.run_id')=?", (row["id"],)
+            )
             connection.execute("DELETE FROM runs WHERE id=?", (row["id"],))
-        connection.execute(f"DELETE FROM chat_messages WHERE {obsolete_chat}")
-        connection.execute("UPDATE chat_threads SET draft_json=NULL")
         test_cleanup_error = None
         if test_root.exists():
             checked_tree(test_root, test_root.parent)

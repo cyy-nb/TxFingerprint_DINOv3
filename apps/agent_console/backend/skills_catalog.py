@@ -1,35 +1,14 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from txfpdinov3.channel_conditions import DEFAULT_CONDITIONS, parse_conditions
 
-CHANNELS = ("awgn", "rayleigh", "rician_k0", "rician_k6", "rician_k12")
-MODULATIONS = (
-    "bpsk",
-    "qpsk",
-    "8psk",
-    "16psk",
-    "32psk",
-    "64psk",
-    "ook",
-    "4ask",
-    "8ask",
-    "16ask",
-    "32ask",
-    "64ask",
-    "16qam",
-    "32qam",
-    "32qam_cross",
-    "64qam",
-    "128qam_cross",
-    "256qam",
-    "512qam_cross",
-    "1024qam",
-    "16apsk",
-    "32apsk",
-)
+
+CHANNELS = DEFAULT_CONDITIONS
 MODULATION_LABELS = {
     "bpsk": "BPSK",
     "qpsk": "QPSK",
@@ -54,8 +33,22 @@ MODULATION_LABELS = {
     "16apsk": "16APSK",
     "32apsk": "32APSK",
 }
-REPRESENTATIONS = ("constellation_iq", "constellation", "raw_iq", "i_only", "q_only")
+PAIRED_IQ_EXPORT = "constellation_and_iq"
+IQ_EXPORT_PAIR = ("constellation", "raw_iq")
+IQ_REPRESENTATION_LABELS = {
+    "constellation_iq": "星座与 I/Q 融合图",
+    PAIRED_IQ_EXPORT: "星座图和原始 I/Q 图（分别导出）",
+    "constellation": "星座图",
+    "raw_iq": "原始 I/Q 图",
+    "i_only": "I 路图",
+    "q_only": "Q 路图",
+}
+REPRESENTATIONS = tuple(IQ_REPRESENTATION_LABELS)
 REPORT_METRICS = ("auc", "pd", "pfa")
+PROFILE_MODE_LABELS = {
+    "nominal": "沿用 3000 场景主实验的指纹强度",
+    "custom": "自定义 8 项指纹强度",
+}
 
 DEFAULT_IMPAIRMENTS: dict[str, float] = {
     "iq_amplitude_db": 0.9,
@@ -128,7 +121,7 @@ SKILLS: dict[str, SkillSpec] = {
         skill_id="signal_synthesis",
         stage="signal_synthesis",
         label="信号生成",
-        summary="按用户选择的调制方式生成源波形和带信道/发射机损伤的数据集。",
+        summary="从本地 Sig53 选择基带 IQ，构造带信道和发射机损伤的数据集。",
         parameters=(
             ParameterSpec(
                 "scenes",
@@ -136,31 +129,32 @@ SKILLS: dict[str, SkillSpec] = {
                 "int",
                 default=20,
                 minimum=1,
-                maximum=10000,
                 required=True,
-                help="每个场景对应一个源波形；数据集会展开为 scenes × 5 信道 × 7 变体。",
+                help="每个场景对应一个源波形，按所选信道分别生成全部 7 种指纹变体。",
             ),
             ParameterSpec(
                 "modulation",
                 "调制方式",
-                "enum",
+                "str",
                 default="qpsk",
-                choices=MODULATIONS,
                 required=True,
-                help=(
-                    "每次数据集只使用一种调制，全部源波形都按该星座独立生成。"
-                    "默认 QPSK；其他调制沿用同一检测协议，但科学结果不能与 QPSK 主实验直接比较。"
-                ),
+                help="每次实验使用本地 Sig53 清单中的一种调制，默认 QPSK。",
             ),
             ParameterSpec("snr_db", "SNR", "float", default=10.0, minimum=-100.0, maximum=100.0, unit="dB"),
             ParameterSpec(
-                "pool_mode",
-                "源信号生成方式",
-                "enum",
-                default="fresh",
-                choices=("fresh",),
-                help="每次按指定数量独立合成新波形，固定使用独立生成，不读取或扩展旧波形池。",
+                "dataset_conditions", "生成信道", "list", default=None, required=True,
+                help="按需选择 AWGN、Rayleigh 和任意 Rician K（dB），或自由组合。未选择时先询问，不套用固定信道表。",
             ),
+            ParameterSpec(
+                "pool_mode",
+                "基带来源",
+                "enum",
+                default="sig53",
+                choices=("sig53",),
+                help="从 datasets/sig53/ 只读选取 clean IQ，并记录逐条溯源。",
+            ),
+            ParameterSpec("sig53_indices", "Sig53 原始样本索引", "list", advanced=True,
+                          help="可选，从 0 开始，用逗号分隔。指定后场景数按索引数量计算。"),
             ParameterSpec("length", "IQ 长度", "int", default=2048, minimum=256, maximum=8192, advanced=True),
             ParameterSpec(
                 "tau_rms_us",
@@ -179,24 +173,23 @@ SKILLS: dict[str, SkillSpec] = {
                 "enum",
                 choices=("nominal", "custom"),
                 required=True,
-                help="nominal 沿用 qpsk_nominal_v1；custom 会新建 profile，不改 nominal。",
+                help="沿用时使用主实验的发射机指纹参数。自定义时为本次任务创建单独的强度档案。",
             ),
             ParameterSpec(
                 "impairments",
                 "8 项指纹强度",
                 "json",
                 default=dict(DEFAULT_IMPAIRMENTS),
-                help="仅 profile_mode=custom 时生效；未给出的字段沿用 nominal 默认值。",
+                help="自定义时可调整这 8 项参数。未填写的参数使用 3000 场景主实验的数值。",
             ),
             ParameterSpec("pool_seed", "源波形种子", "int", default=20261128, advanced=True),
             ParameterSpec("dataset_seed", "数据集种子", "int", default=20261122, advanced=True),
         ),
-        required=("scenes", "modulation", "profile_mode"),
+        required=("scenes", "modulation", "profile_mode", "dataset_conditions"),
         fixed_rules=(
-            "每次按请求数量独立合成新源波形，不继承或抽取旧波形池。",
+            "基带从本地 Sig53 只读选样，派生数据写入新的运行目录。",
             "每个数据集固定一种调制方式，不能把多种调制混在同一数据集；需要多种调制时分别运行。",
-            "6 类损伤、7 种 variant、5 种信道条件固定，不能增删或改名。",
-            "Rician K 只能是 0、6、12 dB。",
+            "6 类损伤及 7 种 variant 固定。信道以本次生成配置为准。",
             "train/val/test 按 base waveform 划分，不能跨 split 泄漏。",
             "每个 scene × condition 必须包含全部 7 种 variant。",
             "不会自动覆盖已有 pool/dataset；需要新的 run root。",
@@ -236,9 +229,9 @@ SKILLS: dict[str, SkillSpec] = {
                 "condition",
                 "要绘制的信道",
                 "enum",
-                choices=("all", *CHANNELS),
+                choices=("all",),
                 required=True,
-                help="从已有数据中读取信号，不会重新添加信道。选全部时，分别为数据集中的每个信道绘图。",
+                help="从所选数据集实际包含的信道中选择，不会重新添加信道。选全部时，分别为数据集中的每个信道绘图。",
             ),
             ParameterSpec(
                 "rows",
@@ -279,8 +272,7 @@ SKILLS: dict[str, SkillSpec] = {
                 "要检测的信道",
                 "list",
                 required=True,
-                choices=CHANNELS,
-                help="可选择一个或多个信道；勾选全部信道会检测五个信道，耗时和缓存空间随信道数增加。",
+                help="勾选全部信道会检测所选数据集中的每个信道。需要新增信道时，先在「信号生成」中配置并生成新数据集。",
             ),
             ParameterSpec(
                 "model_mode",
@@ -289,7 +281,7 @@ SKILLS: dict[str, SkillSpec] = {
                 default="train_new",
                 choices=("train_new", "use_formal_3000"),
                 required=True,
-                help="新数据集重新训练：使用当前数据训练并保存新模型。正式 3000 模型：复用已有五信道检查点，只进行推理评估，不重新训练或覆盖正式模型。",
+                help="新数据集重新训练：使用当前数据训练并保存新模型。复用正式 3000 模型做评估时，每个所选信道都需要对应的正式检查点。",
             ),
             ParameterSpec(
                 "epochs",
@@ -386,7 +378,7 @@ def skill_brief(skill_id: str) -> str:
     spec = get_skill(skill_id)
     lines = [f"我可以单独运行「{spec.label}」技能。", "", "可以改："]
     for parameter in spec.parameters:
-        if parameter.advanced:
+        if parameter.advanced or parameter.key == "pool_mode":
             continue
         lines.append(f"- {parameter.label}（{parameter.key}）：{_parameter_range(parameter)}")
     advanced = [parameter.key for parameter in spec.parameters if parameter.advanced]
@@ -420,11 +412,11 @@ def pipeline_defaults(preset: str) -> dict[str, dict[str, Any]]:
         scenes=3000 if preset == "formal" else 20,
         modulation="qpsk",
         profile_mode="nominal",
-        pool_mode="fresh",
+        pool_mode="sig53",
     )
-    stages["iq_imaging"].update(representation="constellation_iq", condition="awgn")
+    stages["iq_imaging"].update(representation="constellation_iq", condition=None)
     stages["fingerprint_detect"].update(
-        conditions=list(CHANNELS) if preset == "formal" else ["awgn"],
+        conditions=None,
         model_mode="train_new",
         epochs=3 if preset == "formal" else 1,
     )
@@ -434,7 +426,9 @@ def pipeline_defaults(preset: str) -> dict[str, dict[str, Any]]:
 def catalog_payload(
     latest_data: Path | None = None,
     latest_result: Path | None = None,
+    sig53: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
+    inventory = sig53 or {"class_counts": {}}
     form_defaults: dict[str, dict[str, Any]] = {
         "signal_synthesis": {
             "scenes": 30,
@@ -443,11 +437,11 @@ def catalog_payload(
         },
         "iq_imaging": {
             "representation": "constellation",
-            "condition": "awgn",
+            "condition": "all",
             "rows": [0],
         },
         "fingerprint_detect": {
-            "conditions": ["awgn"],
+            "conditions": [],
             "model_mode": "train_new",
             "epochs": 1,
             "target_pfa": 0.05,
@@ -466,8 +460,7 @@ def catalog_payload(
                 form_default = str(latest_data)
             if parameter.key == "result" and skill.skill_id == "report" and latest_result is not None:
                 form_default = str(latest_result)
-            parameters.append(
-                {
+            field = {
                     "key": parameter.key,
                     "label": parameter.label,
                     "kind": parameter.kind,
@@ -480,8 +473,12 @@ def catalog_payload(
                     "help": parameter.help,
                     "required": parameter.required,
                     "advanced": parameter.advanced,
-                }
-            )
+            }
+            if skill.skill_id == "signal_synthesis" and parameter.key == "modulation":
+                field.update(kind="enum", choices=list(inventory["class_counts"]))
+            if parameter.key == "profile_mode":
+                field["choice_labels"] = dict(PROFILE_MODE_LABELS)
+            parameters.append(field)
         payload.append(
             {
                 "skill_id": skill.skill_id,
@@ -521,9 +518,10 @@ def catalog_payload(
                     readonly=True,
                     help="完整流程的检测分支固定使用 64×32 个实测采样，因此 IQ 长度固定为 2048。",
                 )
-        pipeline_stages.append(
-            {**stage, "parameters": fields, "required": [key for key in stage["required"] if key in field_keys]}
-        )
+        pipeline_stages.append({
+            **stage, "parameters": fields,
+            "required": [key for key in stage["required"] if key in field_keys],
+        })
     payload.append(
         {
             "skill_id": "pipeline",
@@ -534,11 +532,12 @@ def catalog_payload(
             "parameters": [],
             "impairments": [],
             "stages": pipeline_stages,
+            "sig53": inventory,
             "preset_defaults": {preset: pipeline_defaults(preset) for preset in ("smoke", "formal")},
             "fixed_rules": [
                 "按固定顺序执行信号生成、数据校验、成像检查与导出、指纹检测、结果校验、报告及报告校验。",
                 "smoke / formal 提供初始参数，可逐阶段调整；正式或高成本运行需要二次确认。",
-                "信号数据集固定包含 5 个信道，成像及检测可各自选择信道。",
+                "先配置本次生成的信道，再从这些信道中选择成像和检测范围。",
                 "检测的双分支表示及 64×32 采样协议固定；成像选项只影响预览图。",
                 "检测可选择新数据集重新训练，或复用正式 3000 样本检查点做推理评估；后者不重新训练。",
                 "数据集、缓存、结果与报告自动串联，产物写入新的运行目录。",
@@ -546,10 +545,13 @@ def catalog_payload(
             ],
         }
     )
+    next(skill for skill in payload if skill["skill_id"] == "signal_synthesis")["sig53"] = inventory
     return payload
 
 
 def _parameter_range(parameter: ParameterSpec) -> str:
+    if parameter.key == "profile_mode":
+        return " / ".join(PROFILE_MODE_LABELS[choice] for choice in parameter.choices)
     if parameter.choices:
         return " / ".join(parameter.choices)
     if parameter.default is not None:
@@ -587,14 +589,38 @@ def validate_params(skill_id: str, params: dict[str, Any]) -> list[str]:
             if parameter.maximum is not None and float(value) > parameter.maximum:
                 errors.append(f"{parameter.key} 不能大于 {parameter.maximum:g}")
         elif parameter.kind == "enum":
-            if value not in parameter.choices:
+            if skill_id == "iq_imaging" and parameter.key == "condition":
+                if value != "all":
+                    try:
+                        if not isinstance(value, str) or value != value.strip() or "," in value:
+                            raise ValueError
+                        parse_conditions(value)
+                    except ValueError:
+                        errors.append("请选择有效的成像信道。")
+            elif value not in parameter.choices:
                 errors.append(f"{parameter.key} 只能是 {', '.join(parameter.choices)}")
         elif parameter.kind == "list":
             if not isinstance(value, list) or not value:
                 errors.append(f"{parameter.key} 必须是非空列表")
+            elif parameter.key in {"conditions", "dataset_conditions"}:
+                if parameter.key == "conditions" and value == ["all"]:
+                    continue
+                try:
+                    if any(not isinstance(item, str) or "," in item or item.strip() != item for item in value):
+                        raise ValueError
+                    parse_conditions(",".join(value))
+                except ValueError:
+                    errors.append("请选择有效且互不重复的信道，例如 awgn、rayleigh、rician_k15。")
             elif parameter.choices and any(item not in parameter.choices for item in value):
                 errors.append(f"{parameter.key} 只能包含 {', '.join(parameter.choices)}")
     if skill_id == "signal_synthesis":
+        modulation = params.get("modulation")
+        if modulation is not None and (not isinstance(modulation, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", modulation.lower())):
+            errors.append("请输入有效的 Sig53 调制名称。")
+        indices = params.get("sig53_indices")
+        if isinstance(indices, list) and (any(type(item) is not int or item < 0 for item in indices)
+                                         or len(set(indices)) != len(indices)):
+            errors.append("Sig53 样本索引须为互不重复的非负整数。")
         errors.extend(validate_impairments(params.get("impairments")))
     return errors
 

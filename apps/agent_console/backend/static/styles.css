@@ -1025,6 +1025,15 @@ button.delete-confirm-button:hover {
   overflow-wrap: anywhere;
 }
 
+.result-details .failure-log {
+  min-height: 0;
+  max-height: 15rem;
+  margin: 0.55rem 0 0;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .control-panel {
   --command-gutter: 1rem;
   grid-template-rows: auto auto minmax(0, 1fr);

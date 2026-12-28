@@ -7,12 +7,14 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
 from apps.agent_console.backend.app import create_app
 from apps.agent_console.backend.chat import result_message, result_view
 from apps.agent_console.backend.execution import CommandExecutor
+from apps.agent_console.backend.model_client import ModelError
 from apps.agent_console.backend.planning import seal_plan
 from apps.agent_console.backend.settings import Settings
 
@@ -143,7 +145,7 @@ class AgentConsoleSkeletonTests(unittest.TestCase):
         self.assertEqual(run["plan"]["mode"], "error")
         self.assertFalse(run["plan"]["executable"])
         self.assertIn(
-            "scene count must be between 1 and 10000",
+            "本地 Sig53",
             run["plan"]["blockers"][0],
         )
 
@@ -162,6 +164,43 @@ class AgentConsoleSkeletonTests(unittest.TestCase):
             json={"confirmation": True, "plan_hash": "0" * 64},
         )
         self.assertEqual(wrong_hash.status_code, 409)
+
+    def test_experiment_releases_local_model_before_any_command(self) -> None:
+        run = self.client.post("/api/runs", json={"request": "生成30个信号"}).json()
+        order = []
+
+        def release(settings):
+            self.assertEqual(self.app.state.store.get_run(run["id"])["status"], "running")
+            order.append("unload")
+
+        def execute(run_id, plan, store, settings):
+            order.append("execute")
+            store.finish_run(run_id, "completed", {"scientific_status": "not_assessed"})
+
+        with patch("apps.agent_console.backend.app.unload_local_models", side_effect=release), patch(
+            "apps.agent_console.backend.app.execute_plan", side_effect=execute
+        ):
+            response = self.client.post(
+                f"/api/runs/{run['id']}/execute",
+                json={"confirmation": True, "plan_hash": run["plan"]["plan_hash"]},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            self._wait_for_status(run["id"], "completed", timeout=5)
+        self.assertEqual(order, ["unload", "execute"])
+
+    def test_experiment_does_not_execute_when_gpu_release_fails(self) -> None:
+        run = self.client.post("/api/runs", json={"request": "生成30个信号"}).json()
+        with patch(
+            "apps.agent_console.backend.app.unload_local_models", side_effect=ModelError("显存释放失败")
+        ), patch("apps.agent_console.backend.app.execute_plan") as execute:
+            response = self.client.post(
+                f"/api/runs/{run['id']}/execute",
+                json={"confirmation": True, "plan_hash": run["plan"]["plan_hash"]},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+            finished = self._wait_for_status(run["id"], "failed", timeout=5)
+        execute.assert_not_called()
+        self.assertIn("显存释放失败", finished["result"]["error"])
 
     def test_formal_plan_requires_second_high_cost_confirmation(self) -> None:
         run = self.client.post(
@@ -259,7 +298,9 @@ class AgentConsoleSkeletonTests(unittest.TestCase):
             producer = (
                 "import pathlib,sys;"
                 "pathlib.Path(sys.argv[1]).write_text('pool', encoding='utf-8');"
-                "pathlib.Path(sys.argv[2]).write_text('dataset', encoding='utf-8')"
+                "pathlib.Path(sys.argv[2]).write_text('dataset', encoding='utf-8');"
+                "[p.write_text('{}', encoding='utf-8') for p in (pathlib.Path(sys.argv[1]).with_suffix('.json'), "
+                "pathlib.Path(sys.argv[2]).with_suffix('.json'), pathlib.Path(sys.argv[2]).with_name('sig53_provenance.csv'))]"
             )
         else:
             producer = f"import sys; print('synthetic failure', file=sys.stderr); sys.exit({exit_code})"
@@ -282,7 +323,8 @@ class AgentConsoleSkeletonTests(unittest.TestCase):
                             producer,
                             str(pool),
                             str(dataset),
-                            "--fresh",
+                            "--pool", str(pool), "--dataset", str(dataset),
+                            "--sig53-root", str(ROOT / "datasets" / "sig53"), "--sig53-selection", "fixture",
                         ],
                     },
                     {
@@ -327,7 +369,7 @@ class AgentConsoleSkeletonTests(unittest.TestCase):
     def test_old_plan_cannot_execute_using_a_legacy_pool(self) -> None:
         run = self.client.post("/api/runs", json={"request": "只做信号合成"}).json()
         plan = self._fake_plan(Path(run["run_dir"]))
-        plan["steps"][0]["command"].remove("--fresh")
+        plan["steps"][0]["command"] = plan["steps"][0]["command"][:-4] + ["--fresh"]
         seal_plan(plan)
         self.app.state.store.update_plan(run["id"], plan)
         response = self.client.post(

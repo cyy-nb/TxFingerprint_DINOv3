@@ -11,7 +11,11 @@ from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 SOURCE = PROJECT_ROOT / "skills"
-SKILLS = (
+UNIFIED_SKILLS = (
+    "rf-fingerprint-agent",
+    "research-agent-brief",
+)
+LEGACY_SKILLS = (
     "rf-fingerprint-contracts",
     "rf-signal-synthesis",
     "rf-iq-imaging",
@@ -19,9 +23,9 @@ SKILLS = (
     "rf-report",
     "rf-fingerprint-pipeline",
     "rf-fingerprint-agent-console",
-    "research-agent-brief",
 )
-DEMONSTRATION_SKILLS = SKILLS[1:]
+SKILLS = UNIFIED_SKILLS + LEGACY_SKILLS
+DEMONSTRATION_SKILLS = ("rf-fingerprint-agent",) + LEGACY_SKILLS
 
 
 def default_destination() -> Path:
@@ -67,8 +71,8 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    selected = list(args.only) if args.only else list(SKILLS)
-    if "rf-fingerprint-contracts" not in selected:
+    selected = list(args.only) if args.only else list(UNIFIED_SKILLS)
+    if any(name in LEGACY_SKILLS for name in selected) and "rf-fingerprint-contracts" not in selected:
         selected.insert(0, "rf-fingerprint-contracts")
 
     missing = [name for name in selected if not (SOURCE / name / "SKILL.md").is_file()]

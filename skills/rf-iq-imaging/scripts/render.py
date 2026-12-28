@@ -37,6 +37,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from txfpdinov3.data.tx_fp_images import make_tx_fp_images  # noqa: E402
 
 REPRESENTATIONS = ("constellation_iq", "constellation", "raw_iq", "i_only", "q_only")
+PAIRED_IQ_EXPORT = "constellation_and_iq"
 
 
 def resolve(path: str) -> Path:
@@ -131,7 +132,8 @@ def export(args) -> int:
             selected.condition = condition
             selected.prefix = f"{args.prefix}_{condition}"
             export(selected)
-        print(f"{len(conditions)} conditions, {len(conditions) * len(args.rows)} image(s) total")
+        images_per_row = 2 if args.representation == PAIRED_IQ_EXPORT else 1
+        print(f"{len(conditions)} conditions, {len(conditions) * len(args.rows) * images_per_row} image(s) total")
         return 0
     if args.npy:
         iq = np.load(args.npy).astype(np.complex64)
@@ -146,17 +148,22 @@ def export(args) -> int:
         row_labels = selected_row_labels(data_path, args.condition, args.rows)
 
     tensor = torch.from_numpy(iq)
-    images = make_tx_fp_images(tensor, representation=args.representation, image_size=args.image_size)
-    out_dir = resolve(args.out_dir)
-    for index in range(images.shape[0]):
-        suffix = row_labels[index] if row_labels is not None else f"{index:04d}"
-        stem = suffix if args.prefix == "scene" else f"{args.prefix}_{suffix}"
-        target = out_dir / f"{stem}.png"
-        to_png(images[index], target, args.color_mode)
-        print(f"wrote {target}")
-    print(
-        f"{images.shape[0]} image(s), representation={args.representation}, color_mode={args.color_mode}, shape={tuple(images.shape)}"
-    )
+    paired = args.representation == PAIRED_IQ_EXPORT
+    representations = ("constellation", "raw_iq") if paired else (args.representation,)
+    output_root = resolve(args.out_dir)
+    # Raw I/Q has a fixed grid. Validate it before writing either output family.
+    if paired and tensor.shape[-1] != 2048:
+        raise SystemExit("separate constellation and I/Q exports require exactly 2048 samples per row")
+    for representation in representations:
+        images = make_tx_fp_images(tensor, representation=representation, image_size=args.image_size)
+        out_dir = output_root / representation if paired else output_root
+        for index in range(images.shape[0]):
+            suffix = row_labels[index] if row_labels is not None else f"{index:04d}"
+            stem = suffix if args.prefix == "scene" else f"{args.prefix}_{suffix}"
+            target = out_dir / f"{stem}.png"
+            to_png(images[index], target, args.color_mode)
+            print(f"wrote {target}")
+        print(f"{images.shape[0]} image(s), representation={representation}, color_mode={args.color_mode}, shape={tuple(images.shape)}")
     return 0
 
 
@@ -204,7 +211,8 @@ def main() -> int:
         p.add_argument("--npy", help="raw complex IQ array instead of HDF5")
         p.add_argument("--length", type=int, default=2048)
         p.add_argument("--image-size", type=int, default=448)
-        p.add_argument("--representation", default="constellation_iq", choices=REPRESENTATIONS)
+        choices = (*REPRESENTATIONS, PAIRED_IQ_EXPORT) if name == "export" else REPRESENTATIONS
+        p.add_argument("--representation", default="constellation_iq", choices=choices)
         p.add_argument(
             "--color-mode",
             default="native",

@@ -35,16 +35,18 @@ PIPELINE_HINTS = (
 
 FORMAL_HINTS = ("formal", "正式", "全量")
 
+COUNTED_SIGNAL_GENERATION = re.compile(
+    r"(?:生成|做|造|产|取|选)\s*(\d+)\s*(?:个|条)?\s*(?:[a-z][a-z0-9_-]*\s*)?(?:信号|波形|样本|基带|场景)",
+    re.IGNORECASE,
+)
 SIGNAL_GENERATION_PATTERNS = (
-    re.compile(r"生成\s*\d+\s*个?\s*(?:信号|波形|样本)"),
-    re.compile(r"(?:做|造|产)\s*\d+\s*个?\s*(?:信号|波形|样本)"),
+    COUNTED_SIGNAL_GENERATION,
     re.compile(r"生成\s*(?:信号|波形|样本)"),
     re.compile(r"(?:generate|create|make)\s+\d*\s*(?:signals?|waveforms?)", re.IGNORECASE),
 )
 
 SCENE_COUNT_PATTERNS = (
-    re.compile(r"生成\s*(\d+)\s*个?\s*(?:信号|波形|样本)"),
-    re.compile(r"(?:做|造|产)\s*(\d+)\s*个?\s*(?:信号|波形|样本)"),
+    COUNTED_SIGNAL_GENERATION,
     re.compile(r"(\d+)\s*个\s*(?:信号|波形|样本)"),
     re.compile(r"(\d+)\s*(?:scenes?|signals?|waveforms?)", re.IGNORECASE),
 )

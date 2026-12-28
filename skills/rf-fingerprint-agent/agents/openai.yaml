@@ -1,0 +1,7 @@
+display_name: RF Fingerprint Agent
+short_description: Run the unified RF fingerprint experiment skill
+default_prompt: >-
+  使用 $rf-fingerprint-agent。请根据我的自然语言需求自动选择需要的功能。
+  未指定输入时只在当前项目查找已通过校验的数据、模型和检测结果，找不到再问我。
+  普通 smoke 任务自动执行；formal、高成本、自定义指纹配置和可能覆盖数据的任务先展示完整配置并等待确认。
+  首个命令或校验失败就停止，标记任务未完成，保留之前通过校验的产物，并返回每一步实际命令、退出码、产物路径、校验结果、日志路径和失败原因。

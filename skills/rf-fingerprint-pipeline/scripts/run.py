@@ -11,12 +11,16 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
+from txfpdinov3.channel_conditions import (
+    DEFAULT_CONDITIONS, DEFAULT_K_DBS, condition_k_dbs, condition_names, parse_conditions, parse_k_dbs,
+)
 
-CONDITIONS = ("awgn", "rayleigh", "rician_k0", "rician_k6", "rician_k12")
+
+CONDITIONS = condition_names(DEFAULT_K_DBS)
 PRESETS = {
     "smoke": {
         "scenes": 20,
@@ -71,6 +75,17 @@ class PipelineConfig:
     resume: bool
     dry_run: bool
     model_mode: str = "train_new"
+    sig53_root: str | None = None
+    sig53_selection: str | None = None
+    sig53_indices: tuple[int, ...] | None = None
+    sig53_length: int = 2048
+    pool_seed: int = 20261128
+    k_dbs: tuple[float, ...] = DEFAULT_K_DBS
+    dataset_conditions: tuple[str, ...] | None = None
+
+    @property
+    def generated_conditions(self) -> tuple[str, ...]:
+        return self.dataset_conditions or condition_names(self.k_dbs)
 
 
 @dataclass(frozen=True)
@@ -125,7 +140,7 @@ def skill_command(path: Path, *args: str) -> list[str]:
 
 
 def build_plan(config: PipelineConfig) -> list[Step]:
-    if not config.fresh:
+    if not config.fresh and not config.sig53_root:
         raise ValueError("Only independent source generation is supported; fresh must be true.")
     paths = paths_for(config)
     synth = script("rf-signal-synthesis", "run.py")
@@ -145,10 +160,29 @@ def build_plan(config: PipelineConfig) -> list[Step]:
         "--modulation",
         config.modulation,
     ]
-    if config.fresh:
+    dataset_validation = ["dataset", str(paths.dataset)]
+    if config.sig53_root:
+        synthesis_args.extend([
+            "--sig53-root", config.sig53_root, "--pool-seed", str(config.pool_seed),
+            "--length", str(config.sig53_length),
+        ])
+        if config.sig53_indices is not None:
+            synthesis_args.extend(["--sig53-indices", ",".join(map(str, config.sig53_indices))])
+        if config.sig53_selection:
+            synthesis_args.extend(["--sig53-selection", config.sig53_selection])
+            dataset_validation.extend([
+                "--sig53-pool", str(paths.pool), "--sig53-selection", config.sig53_selection,
+            ])
+    elif config.fresh:
         synthesis_args.append("--fresh")
+        if config.pool_seed != 20261128:
+            synthesis_args.extend(["--pool-seed", str(config.pool_seed)])
     if config.profile is not None:
         synthesis_args.extend(["--profile", str(config.profile)])
+    if config.dataset_conditions is not None:
+        synthesis_args.extend(["--dataset-conditions", ",".join(config.dataset_conditions)])
+    elif config.k_dbs != DEFAULT_K_DBS:
+        synthesis_args.append("--k-dbs=" + ",".join(map(str, config.k_dbs)))
     if config.force:
         synthesis_args.append("--force")
 
@@ -173,13 +207,16 @@ def build_plan(config: PipelineConfig) -> list[Step]:
         detection_args.append("--overwrite")
     if config.resume:
         detection_args.append("--resume")
+    report_args = [str(paths.result), "--out-dir", str(paths.report), "--metrics", "auc,pd"]
+    if config.sig53_root:
+        report_args.extend(["--sig53-dataset-metadata", str(paths.dataset.with_suffix(".json"))])
 
     detection_description = (
         "Extract frozen DINOv3 tokens, reuse the formal 3000-scene checkpoints, and score the test split."
         if config.model_mode == "use_formal_3000"
         else "Extract frozen DINOv3 tokens, train the detector, and score the test split."
     )
-    first_condition = config.conditions[0]
+    image_condition = "all" if config.generated_conditions != DEFAULT_CONDITIONS else config.conditions[0]
     return [
         Step(
             "signal_synthesis",
@@ -191,7 +228,7 @@ def build_plan(config: PipelineConfig) -> list[Step]:
             "validate_dataset",
             "rf-fingerprint-contracts",
             "Revalidate the dataset before imaging and detection consume it.",
-            skill_command(contracts, "dataset", str(paths.dataset)),
+            skill_command(contracts, *dataset_validation),
         ),
         Step(
             "image_check",
@@ -203,20 +240,20 @@ def build_plan(config: PipelineConfig) -> list[Step]:
                 "--data",
                 str(paths.dataset),
                 "--condition",
-                first_condition,
+                image_condition,
             ),
         ),
         Step(
             "image_export",
             "rf-iq-imaging",
-            "Export three IQ previews as independent imaging evidence.",
+            "Export three IQ previews per selected imaging condition.",
             skill_command(
                 imaging,
                 "export",
                 "--data",
                 str(paths.dataset),
                 "--condition",
-                first_condition,
+                image_condition,
                 "--rows",
                 "0",
                 "1",
@@ -241,14 +278,7 @@ def build_plan(config: PipelineConfig) -> list[Step]:
             "report",
             "rf-report",
             "Render markdown tables, combined JSON, and heatmaps.",
-            skill_command(
-                report,
-                str(paths.result),
-                "--out-dir",
-                str(paths.report),
-                "--metrics",
-                "auc,pd",
-            ),
+            skill_command(report, *report_args),
         ),
         Step(
             "validate_report",
@@ -259,20 +289,24 @@ def build_plan(config: PipelineConfig) -> list[Step]:
     ]
 
 
-def parse_conditions(value: str) -> tuple[str, ...]:
-    conditions = tuple(item.strip() for item in value.split(",") if item.strip())
-    unknown = [item for item in conditions if item not in CONDITIONS]
-    if unknown:
-        raise SystemExit(f"unknown conditions: {unknown}")
-    if not conditions:
-        raise SystemExit("at least one condition is required")
-    return conditions
-
-
 def build_config(args) -> PipelineConfig:
     preset = PRESETS[args.preset]
     scenes = args.scenes if args.scenes is not None else preset["scenes"]
-    conditions = parse_conditions(args.conditions) if args.conditions else preset["conditions"]
+    dataset_conditions = getattr(args, "dataset_conditions", None)
+    if dataset_conditions is not None:
+        dataset_conditions = parse_conditions(dataset_conditions)
+        available = dataset_conditions
+        k_dbs = condition_k_dbs(available)
+    else:
+        k_dbs = parse_k_dbs(args.k_dbs) if args.k_dbs is not None else DEFAULT_K_DBS
+        available = condition_names(k_dbs)
+    if args.conditions == "all" or (args.conditions is None and available != DEFAULT_CONDITIONS):
+        conditions = available
+    else:
+        conditions = parse_conditions(args.conditions) if args.conditions is not None else preset["conditions"]
+    missing = set(conditions).difference(available)
+    if missing:
+        raise ValueError(f"detection conditions absent from the planned dataset: {sorted(missing)}")
     epochs = args.epochs if args.epochs is not None else preset["epochs"]
     model_mode = args.model_mode or preset["model_mode"]
     run_root = (
@@ -288,20 +322,28 @@ def build_config(args) -> PipelineConfig:
         conditions=conditions,
         epochs=epochs,
         model_mode=model_mode,
-        fresh=preset["fresh"],
+        fresh=preset["fresh"] and not args.sig53_root,
         modulation=modulation,
         run_root=run_root,
         profile=profile,
         force=args.force,
         resume=args.resume,
         dry_run=args.dry_run,
+        sig53_root=str(resolve_path(args.sig53_root)) if args.sig53_root else None,
+        sig53_selection=args.sig53_selection,
+        sig53_indices=getattr(args, "sig53_indices", None),
+        sig53_length=getattr(args, "sig53_length", None) or 2048,
+        pool_seed=args.pool_seed,
+        k_dbs=k_dbs,
+        dataset_conditions=dataset_conditions,
     )
 
 
-def package_presence() -> dict[str, bool]:
+def package_presence(*, sig53: bool = False) -> dict[str, bool]:
     import importlib.util
 
-    return {name: importlib.util.find_spec(name) is not None for name in REQUIRED_PACKAGES}
+    packages = tuple("lmdb" if sig53 and name == "torchsig" else name for name in REQUIRED_PACKAGES)
+    return {name: importlib.util.find_spec(name) is not None for name in packages}
 
 
 def preflight(config: PipelineConfig) -> dict:
@@ -314,7 +356,7 @@ def preflight(config: PipelineConfig) -> dict:
         script("rf-report", "report.py"),
     ]
     missing_scripts = [str(path) for path in required_scripts if not path.is_file()]
-    packages = package_presence()
+    packages = package_presence(sig53=bool(config.sig53_root))
     missing_packages = [name for name, present in packages.items() if not present]
     backbone = ROOT / "models" / "facebook" / "dinov3-vits16-pretrain-lvd1689m"
     backbone_files = (backbone / "config.json", backbone / "model.safetensors")
@@ -322,7 +364,8 @@ def preflight(config: PipelineConfig) -> dict:
     if config.profile is not None and not config.profile.is_file():
         missing_scripts.append(str(config.profile))
 
-    free_bytes = shutil.disk_usage(config.run_root.parent).free
+    output_parent = next(parent for parent in config.run_root.parents if parent.is_dir())
+    free_bytes = shutil.disk_usage(output_parent).free
     failures = []
     if missing_scripts:
         failures.append(f"missing required files: {missing_scripts}")
@@ -332,6 +375,11 @@ def preflight(config: PipelineConfig) -> dict:
         failures.append(f"missing backbone files: {missing_backbone}")
     if config.preset == "formal" and free_bytes < 120 * 1024**3:
         failures.append("formal preset needs at least 120 GiB free disk space")
+    if config.generated_conditions != DEFAULT_CONDITIONS or (config.sig53_root and config.preset != "formal"):
+        token_bytes = config.scenes * len(config.conditions) * 7 * 2 * 784 * 384 * 2
+        iq_bytes = config.scenes * len(config.generated_conditions) * 7 * 2048 * 8
+        if free_bytes < token_bytes + iq_bytes:
+            failures.append("insufficient disk space for the IQ dataset and token cache")
     if config.model_mode == "use_formal_3000":
         checkpoint_root = ROOT / "work" / "tx_fingerprint" / "token_checkpoints"
         missing_checkpoints = [
@@ -413,7 +461,11 @@ def stream_command(command: list[str], log_path: Path) -> int:
 
 def expected_artifacts(step: Step, paths: Paths) -> list[Path]:
     if step.step_id == "signal_synthesis":
-        return [paths.pool, paths.dataset]
+        artifacts = [paths.pool, paths.dataset]
+        if "--sig53-root" in step.command:
+            artifacts.extend([paths.pool.with_suffix(".json"), paths.dataset.with_suffix(".json"),
+                              paths.dataset.parent / "sig53_provenance.csv"])
+        return artifacts
     if step.step_id == "image_export":
         return sorted(paths.images.glob("*.png"))
     if step.step_id == "fingerprint_detect":
@@ -444,6 +496,8 @@ def run_pipeline(config: PipelineConfig, plan: list[Step]) -> dict:
         "config": {
             "scenes": config.scenes,
             "conditions": list(config.conditions),
+            "k_dbs": list(config.k_dbs),
+            "dataset_conditions": list(config.generated_conditions),
             "epochs": config.epochs,
             "model_mode": config.model_mode,
             "fresh": config.fresh,
@@ -451,6 +505,8 @@ def run_pipeline(config: PipelineConfig, plan: list[Step]) -> dict:
             "profile": str(config.profile) if config.profile else None,
             "force": config.force,
             "resume": config.resume,
+            "sig53_root": config.sig53_root,
+            "sig53_selection": config.sig53_selection,
         },
         "preflight": check,
         "dag": [
@@ -612,18 +668,61 @@ def main() -> int:
     parser.add_argument("--preset", choices=sorted(PRESETS), default="smoke")
     parser.add_argument("--scenes", type=int)
     parser.add_argument("--conditions")
+    channel_args = parser.add_mutually_exclusive_group()
+    channel_args.add_argument("--k-dbs", help="Rician K values in dB, e.g. --k-dbs=-3,3.5,9; default: 0,6,12")
+    channel_args.add_argument("--dataset-conditions", help="exact comma-separated generated channel conditions")
     parser.add_argument("--epochs", type=int)
     parser.add_argument("--model-mode", choices=("train_new", "use_formal_3000"))
     parser.add_argument("--modulation")
     parser.add_argument("--profile")
+    parser.add_argument("--sig53-root", help="use local clean Sig53 IQ as the baseband source")
+    parser.add_argument("--sig53-selection", help="approve the source hash printed by --dry-run")
+    parser.add_argument("--sig53-length", type=int, help="IQ length for the Sig53 synthesis stage")
+    parser.add_argument("--sig53-indices", type=lambda value: tuple(map(int, value.split(","))),
+                        help="comma-separated original Sig53 row indices, one per scene")
+    parser.add_argument("--pool-seed", type=int, default=20261128)
     parser.add_argument("--run-root")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--force", action="store_true")
     mode.add_argument("--resume", action="store_true")
     parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
+    if args.sig53_length is not None and (not args.sig53_root or not args.dry_run):
+        parser.error("--sig53-length is only available for Sig53 stage planning with --dry-run")
 
-    config = build_config(args)
+    try:
+        config = build_config(args)
+    except ValueError as error:
+        parser.error(str(error))
+    source = None
+    blockers = []
+    if config.sig53_root:
+        check = preflight(config)
+        blockers.extend(check["failures"])
+        if config.run_root.resolve().is_relative_to(Path(config.sig53_root).resolve()):
+            blockers.append("Sig53 outputs must be outside the read-only dataset directory")
+        if not check["packages_present"]["lmdb"]:
+            blockers.append("Sig53 preflight requires the lmdb package")
+        else:
+            try:
+                from txfpdinov3.data.sig53_source import read_selection
+
+                _, selection = read_selection(
+                    Path(config.sig53_root), config.scenes, config.sig53_length, config.pool_seed, config.modulation,
+                    indices=config.sig53_indices,
+                )
+                source = {key: value for key, value in selection.items() if key != "samples"}
+                source["modulation"] = config.modulation
+            except (ImportError, OSError, ValueError) as error:
+                blockers.append(str(error))
+        selected_hash = source["selection_sha256"] if source else None
+        if not config.dry_run and (not selected_hash or args.sig53_selection != selected_hash):
+            blockers.append("Sig53 execution requires the current preflight selection hash")
+        config = replace(config, sig53_selection=selected_hash)
+        if not config.dry_run and blockers:
+            parser.exit(1, "\n".join(blockers) + "\n")
+    elif config.sig53_selection or config.sig53_indices is not None:
+        parser.error("--sig53-selection and --sig53-indices require --sig53-root")
     plan = build_plan(config)
     if config.dry_run:
         print(
@@ -631,9 +730,11 @@ def main() -> int:
                 {
                     "config": {
                         **asdict(config),
+                        "dataset_conditions": list(config.generated_conditions),
                         "run_root": str(config.run_root),
                         "profile": str(config.profile) if config.profile else None,
                     },
+                    **({"source": source, "preflight": check, "blockers": blockers} if config.sig53_root else {}),
                     "dag": [
                         {
                             "order": index,
@@ -645,7 +746,7 @@ def main() -> int:
                     ],
                 },
                 indent=2,
-                ensure_ascii=False,
+                ensure_ascii=True,
             )
         )
         return 0

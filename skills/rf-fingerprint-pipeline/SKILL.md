@@ -67,6 +67,13 @@ pool was removed at the user's request and must not be restored or used as a
 generation dependency. Reusing a seed reproduces the waveforms without loading
 an older pool.
 
+Set a custom Rician list with `--k-dbs=-3,3.5,9`, or select the exact generated
+channels with `--dataset-conditions rayleigh,rician_k15`. With a custom list the
+pipeline checks and exports previews for every generated condition. Detection
+uses every generated condition by default. Pass `--conditions` to select
+a subset using the dataset labels, such as `rician_k-3,rician_k3p5`.
+Use new training for K values that lack matching formal checkpoints.
+
 ## 快速开始
 
 ```powershell

@@ -8,10 +8,14 @@ for an experiment change.
 
 ## Skill routing
 
-- Whole experiment, end to end, from signal generation to result summary: use
+- Use `$rf-fingerprint-agent` as the single user-facing entry point for natural-
+  language experiment requests. It internally routes to the stage and contract
+  modules below.
+- Internal implementation routing only: whole-DAG execution uses
   `$rf-fingerprint-pipeline`.
-- One stage only: use `$rf-signal-synthesis`, `$rf-iq-imaging`,
-  `$rf-fingerprint-detect`, or `$rf-report`.
+- Internal implementation routing only: individual stages use
+  `$rf-signal-synthesis`, `$rf-iq-imaging`, `$rf-fingerprint-detect`, or
+  `$rf-report`.
 - Artifact validation only: use `$rf-fingerprint-contracts`.
 
 Do not manually recreate the whole command chain when the pipeline skill applies.
@@ -48,10 +52,11 @@ configuration and obtain confirmation.
 
 ## Web Agent maintenance
 
-All new signal-generation requests must independently synthesise fresh waveforms
-in a new run root, including formal and full-pipeline requests. The user explicitly
-requested removing the 600-waveform base pool. Never restore, extend, or sample
-from it. Preserve explicit random seeds for reproducibility.
+Use local Sig53 clean training IQ as the baseband for every new Web Agent
+experiment dataset, including standalone signal synthesis and formal runs.
+Read from `datasets/sig53/` and write derived outputs in a new run root. Block
+plans when Sig53 selection fails. Keep the retired 600-waveform pool out of the
+workflow. Preserve explicit random seeds for reproducibility.
 
 After updating the Web Agent, inspect and clean obsolete empty plans, stale
 configuration dialogue, and dedicated Web Agent test files. Keep completed

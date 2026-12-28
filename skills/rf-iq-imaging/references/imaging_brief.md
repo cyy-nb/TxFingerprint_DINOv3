@@ -25,12 +25,12 @@ representation 后再写文件；如果只是询问规则，不要渲染。
 ## 只改这些
 
 - 输入文件：HDF5 或 complex `.npy`。
-- condition：`awgn`、`rayleigh`、`rician_k0`、`rician_k6`、
-  `rician_k12`，或 `all`（数据集中的全部信道）；`.npy` 输入省略。
-- rows：HDF5 condition 内偏移；一行导出一张图。
+- condition：数据集中实际存在的信道，或 `all`（全部信道）。
+  如 K=3.5 dB 对应 `rician_k3p5`。使用 `.npy` 输入时省略。
+- rows：HDF5 condition 内偏移。分别导出时每行生成两张图，其他模式每行生成一张。
   选择 `all` 时，每个信道分别使用这些编号，输出文件名包含信道名称。
-- representation：`constellation_iq`、`constellation`、`raw_iq`、
-  `i_only` 或 `q_only`。
+- representation：星座图和原始 I/Q 图分别导出用 `constellation_and_iq`，融合图用 `constellation_iq`。
+  单种图用 `constellation`、`raw_iq`、`i_only` 或 `q_only`。
 - 输出目录和文件名前缀。
 
 `image-size=448` 和 `length=2048` 通常保持默认。用于 DINOv3 时应保持

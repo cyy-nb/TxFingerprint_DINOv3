@@ -7,15 +7,18 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from txfpdinov3.channel_conditions import ordered_conditions, rician_condition
+
 from .iq_selection import describe_iq_rows
-from .planner import classify_request, detect_preset
-from .planning import error_plan, seal_plan, stage_plan
+from .planner import classify_request, detect_preset, detect_scene_count
+from .planning import dataset_conditions, error_plan, seal_plan, sig53_inventory, stage_plan
 from .skills_catalog import (
-    CHANNELS,
     DEFAULT_IMPAIRMENTS,
     IMPAIRMENT_SPECS,
+    IQ_REPRESENTATION_LABELS,
     MODULATION_LABELS,
-    MODULATIONS,
+    PAIRED_IQ_EXPORT,
+    PROFILE_MODE_LABELS,
     REPORT_METRICS,
     default_params,
     get_skill,
@@ -87,6 +90,7 @@ def new_draft(skill_id: str, message: str, project_root: Path | None = None) -> 
     if skill_id == "signal_synthesis":
         params["scenes"] = None
         params["profile_mode"] = None
+        params["dataset_conditions"] = None
     elif skill_id == "iq_imaging":
         params["representation"] = None
         params["condition"] = None
@@ -127,13 +131,16 @@ def apply_message(draft: dict[str, Any], message: str) -> dict[str, Any]:
         explicit.add(key)
 
     if skill == "signal_synthesis":
-        scenes = _first_int(SCENE_PATTERNS, text)
+        scenes = detect_scene_count(text)
+        if scenes is None:
+            scenes = _first_int(SCENE_PATTERNS, text)
         if scenes is None and updated.get("pending") == "scenes":
-            scenes = _bare_int(text)
+            scenes = parse_scene_count_reply(text)
         if scenes is not None:
             assign("scenes", scenes)
 
-        modulation = _modulation(text)
+        inventory = sig53_inventory(Path(updated["project_root"]))
+        modulation = _modulation(text, inventory["class_counts"])
         if modulation is not None:
             assign("modulation", modulation)
 
@@ -164,19 +171,23 @@ def apply_message(draft: dict[str, Any], message: str) -> dict[str, Any]:
         if tau is not None:
             assign("tau_rms_us", float(tau))
 
-        if _signal_channel_request(text):
-            updated["notice"] = "signal_channels_fixed"
+        channels = parse_synthesis_channels(text, params.get("dataset_conditions") or [])
+        if channels is not None:
+            assign("dataset_conditions", channels)
+        elif _signal_channel_request(text):
+            updated["notice"] = "signal_channels_needed"
 
     elif skill == "iq_imaging":
-        representation = _representation(text)
-        if representation is None and updated.get("pending") == "representation":
-            representation = _representation(text)
+        representation = parse_iq_representation(text)
         if representation is not None:
             assign("representation", representation)
 
-        channels = _channels(text)
-        if channels:
-            assign("condition", "all" if set(channels) == set(CHANNELS) else channels[0])
+        condition = parse_iq_channel_reply(text)
+        channels = parse_detection_channels(text)
+        if condition:
+            assign("condition", condition)
+        elif channels:
+            assign("condition", channels[0] if len(channels) == 1 else "all")
         elif "莱斯" in text or "rician" in text.lower():
             ambiguous = _rician_ambiguous(text)
             updated["rician_ambiguous"] = ambiguous
@@ -189,13 +200,11 @@ def apply_message(draft: dict[str, Any], message: str) -> dict[str, Any]:
             assign("data", str(path))
 
     elif skill == "fingerprint_detect":
-        channels = _channels(text)
+        channels = parse_detection_channels(text)
         if channels:
             assign("conditions", channels)
-        elif "全部" in text or "所有信道" in text or "all channels" in text.lower():
-            assign("conditions", list(CHANNELS))
         elif "莱斯" in text or "rician" in text.lower():
-            updated["rician_ambiguous"] = _rician_ambiguous(text)
+            updated["rician_ambiguous"] = True
 
         epochs = _first_int(EPOCH_PATTERNS, text)
         if epochs is None and updated.get("pending") == "epochs":
@@ -249,27 +258,55 @@ def next_question(draft: dict[str, Any], project_root: Path) -> str | None:
             return "要生成多少个场景/源信号？例如 30、500、6000。"
         if params.get("profile_mode") is None:
             draft["pending"] = "profile_mode"
-            return "指纹强度要沿用 qpsk_nominal_v1，还是自定义 8 项？回复 `沿用` 或 `自定义`。"
+            return f"要{PROFILE_MODE_LABELS['nominal']}，还是自定义 8 项？回复 `沿用` 或 `自定义`。"
         if params.get("profile_mode") == "custom" and not draft.get("impairments_explicit"):
             draft["pending"] = "impairments"
             return _impairment_prompt()
+        if not params.get("dataset_conditions"):
+            draft["pending"] = "dataset_conditions"
+            return (
+                "要生成哪些信道？可以只选一种或自由组合 AWGN、Rayleigh 和 Rician K（dB），"
+                "例如「只用 Rician K=15 dB」「AWGN + Rayleigh」或「AWGN、K=-3.5、K=15」。"
+            )
 
     elif skill == "iq_imaging":
         if params.get("representation") is None:
             draft["pending"] = "representation"
-            return "你要哪种图？星座图 / 原始 IQ 图 / 融合图 / 只要 I / 只要 Q。"
+            return "你要哪种图？可以分别导出星座图和原始 I/Q 图，也可以选单种图或融合图。"
         if params.get("condition") is None:
             draft["pending"] = "condition"
+            label = IQ_REPRESENTATION_LABELS[params["representation"]]
+            available = dataset_conditions(project_root / params["data"]) if params.get("data") else None
+            if available:
+                try:
+                    choices = ordered_conditions(available)
+                except ValueError:
+                    return "当前数据集的信道标签无效。请提供另一个 dataset.h5 路径。"
+                if draft.get("rician_ambiguous"):
+                    choices = [channel for channel in choices if channel.startswith("rician_k")]
+                if choices:
+                    return (
+                        f"图像类型已选为{label}。要绘制哪个信道？"
+                        f"当前数据集可选 {' / '.join(choices)}，也可以说「全部信道」。"
+                    )
             if draft.get("rician_ambiguous"):
-                return "莱斯信道要哪一个 K？rician_k0 / rician_k6 / rician_k12。"
-            return "绘制哪个信道？可选全部信道，或 awgn / rayleigh / rician_k0 / rician_k6 / rician_k12。"
+                return "要绘制哪个莱斯 K 值？例如 K=15 dB。"
+            return f"图像类型已选为{label}。要绘制哪个信道？可以指定信道名称或选「全部信道」。"
 
     elif skill == "fingerprint_detect":
         if params.get("conditions") is None:
             draft["pending"] = "conditions"
+            available = dataset_conditions(project_root / params["data"]) if params.get("data") else None
+            if available:
+                try:
+                    labels = " / ".join(ordered_conditions(available))
+                except ValueError:
+                    draft["pending"] = "data"
+                    return "当前数据集的信道标签无效。请提供另一个 dataset.h5 路径。"
+                return f"要检测哪些信道？当前数据集有 {labels}，也可以说「全部信道」。"
             if draft.get("rician_ambiguous"):
-                return "莱斯信道要哪些 K？可选 rician_k0 / rician_k6 / rician_k12，也可以说“全部”。"
-            return "用哪些信道训练/检测？可选 awgn / rayleigh / rician_k0 / rician_k6 / rician_k12，也可以说“全部”。"
+                return "要检测哪些莱斯 K 值？例如 K=15 dB。也可以说「全部信道」。"
+            return "要检测哪些信道？可以指定 AWGN、Rayleigh 或 Rician K 值，也可以说「全部信道」。"
         if params.get("data") is None:
             draft["pending"] = "data"
             return "请提供输入信号数据集的 dataset.h5 路径。如果还没有数据集，请先使用信号生成技能。"
@@ -297,27 +334,28 @@ def draft_summary(draft: dict[str, Any]) -> str:
                 f"- 场景/源信号数：{params.get('scenes')}",
                 f"- 调制方式：{MODULATION_LABELS.get(params.get('modulation'), params.get('modulation'))}",
                 f"- SNR：{params.get('snr_db'):g} dB",
-                "- 源信号生成方式：独立生成新波形池",
+                "- 基带来源：本地 Sig53 clean train",
                 f"- IQ 长度：{params.get('length')}",
                 f"- RMS 时延扩展：{params.get('tau_rms_us'):g} us",
                 f"- 信道 taps：{params.get('taps')}",
+                f"- 生成信道：{'、'.join(params.get('dataset_conditions') or [])}",
             ]
         )
         if params.get("profile_mode") == "custom":
-            lines.append("- 指纹强度：自定义 profile")
+            lines.append(f"- 指纹强度：{PROFILE_MODE_LABELS['custom']}")
             for impairment in IMPAIRMENT_SPECS:
                 value = (params.get("impairments") or {}).get(impairment.key)
                 default = DEFAULT_IMPAIRMENTS[impairment.key]
                 marker = "" if value == default else "（已改）"
                 lines.append(f"  - {impairment.key}={value:g} {impairment.unit}{marker}")
         else:
-            lines.append("- 指纹强度：沿用 qpsk_nominal_v1")
+            lines.append(f"- 指纹强度：{PROFILE_MODE_LABELS['nominal']}")
     elif skill == "iq_imaging":
         lines.extend(
             [
                 "参数确认：",
                 f"- 数据集：{params.get('data') or '自动选择最新有效数据集'}",
-                f"- 图像类型：{params.get('representation')}",
+                f"- 图像类型：{IQ_REPRESENTATION_LABELS.get(params.get('representation'), '待选择')}",
                 f"- 要绘制的信道：{'全部信道' if params.get('condition') == 'all' else params.get('condition')}",
                 f"- 生成定位：{describe_iq_rows(params.get('rows') or [])}",
             ]
@@ -327,7 +365,7 @@ def draft_summary(draft: dict[str, Any]) -> str:
             [
                 "参数确认：",
                 f"- 数据集：{params.get('data') or '自动选择最新有效数据集'}",
-                f"- 信道：{','.join(params.get('conditions') or [])}",
+                f"- 信道：{'数据集的全部信道' if params.get('conditions') == ['all'] else ','.join(params.get('conditions') or [])}",
                 f"- 模型来源：{'复用正式 3000 样本模型（仅评估）' if params.get('model_mode') == 'use_formal_3000' else '使用当前数据集重新训练'}",
                 f"- epochs：{params.get('epochs')}",
                 f"- target PFA：{params.get('target_pfa'):g}",
@@ -407,7 +445,8 @@ def build_plan_from_draft(
                 "taps": params.get("taps"),
                 "pool_seed": params.get("pool_seed"),
                 "dataset_seed": params.get("dataset_seed"),
-                "pool_mode": params.get("pool_mode", "fresh"),
+                "sig53_indices": params.get("sig53_indices"),
+                "dataset_conditions": params.get("dataset_conditions"),
             }
         )
         plan = stage_plan(
@@ -415,7 +454,7 @@ def build_plan_from_draft(
             run_root,
             "signal_synthesis",
             preset,
-            scenes=params.get("scenes"),
+            scenes=len(params["sig53_indices"]) if params.get("sig53_indices") else params.get("scenes"),
             options=options,
         )
     elif skill == "iq_imaging":
@@ -475,7 +514,7 @@ def build_plan_from_draft(
         notes.append(f"large signal synthesis run: {scenes} scenes")
         risk["notes"] = notes
     if skill == "fingerprint_detect":
-        conditions = params.get("conditions") or []
+        conditions = plan.get("config", {}).get("conditions") or []
         if len(conditions) >= 5 or (params.get("epochs") or 1) > 1:
             risk = plan.setdefault("risk", {})
             risk.update(level="high", high_cost=True, conditions=conditions, epochs=params.get("epochs"))
@@ -500,25 +539,15 @@ def _requested_conditions(skill: str, params: dict[str, Any]) -> list[str]:
     if skill == "iq_imaging":
         return [params["condition"]] if params.get("condition") not in {None, "all"} else []
     if skill == "fingerprint_detect":
-        return list(params.get("conditions") or [])
+        return [condition for condition in (params.get("conditions") or []) if condition != "all"]
     return []
 
 
 def _dataset_supports(path: Path, conditions: list[str]) -> bool:
     if not conditions or not path.is_file():
         return True
-    try:
-        import h5py
-
-        with h5py.File(path, "r") as handle:
-            if "condition" not in handle:
-                return True
-            available = {
-                value.decode("utf-8") if isinstance(value, bytes) else str(value) for value in handle["condition"][:]
-            }
-        return all(condition in available for condition in conditions)
-    except Exception:
-        return True
+    available = dataset_conditions(path)
+    return available is None or set(conditions) <= available
 
 
 def _with_draft(plan: dict[str, Any], draft: dict[str, Any], thread_id: str) -> dict[str, Any]:
@@ -571,7 +600,7 @@ def latest_result(project_root: Path) -> Path | None:
 
 
 def _impairment_prompt() -> str:
-    lines = ["请给出要改的 8 项指纹强度值（JSON 或 key=value 列表）；未给出的沿用 nominal："]
+    lines = ["请提供要修改的指纹强度参数（JSON 或 key=value 列表）。其余参数使用 3000 场景主实验的数值。"]
     for impairment in IMPAIRMENT_SPECS:
         lines.append(f"- {impairment.key}: {impairment.default:g}")
     return "\n".join(lines)
@@ -598,6 +627,10 @@ def _bare_int(text: str) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def parse_scene_count_reply(text: str) -> int | None:
+    return _bare_int(text.strip().removesuffix("个"))
+
+
 def _number_after_word(text: str, words: tuple[str, ...]) -> float | None:
     for word in words:
         match = re.search(
@@ -619,8 +652,8 @@ def _profile_mode(text: str) -> str | None:
     return None
 
 
-def _modulation(text: str) -> str | None:
-    lowered = text.lower().replace("_", "").replace("-", "").replace(" ", "")
+def _modulation(text: str, choices: dict[str, int]) -> str | None:
+    lowered = text.lower()
     aliases = {
         "二进制相移键控": "bpsk",
         "正交相移键控": "qpsk",
@@ -628,11 +661,11 @@ def _modulation(text: str) -> str | None:
         "正交幅度调制": "qam",
     }
     for alias, modulation in aliases.items():
-        if alias in text and modulation in MODULATIONS:
+        if alias in text and modulation in choices:
             return modulation
-    for modulation in sorted(MODULATIONS, key=len, reverse=True):
-        compact = modulation.replace("_", "")
-        if re.search(rf"(?<![0-9a-z]){re.escape(compact)}(?![0-9a-z])", lowered):
+    for modulation in sorted(choices, key=len, reverse=True):
+        name = r"[-_ ]?".join(map(re.escape, re.split(r"[-_]", modulation)))
+        if re.search(rf"(?<![0-9a-z]){name}(?![0-9a-z])", lowered):
             return modulation
     return None
 
@@ -653,23 +686,30 @@ def _signal_channel_request(text: str) -> bool:
         return False
     if "taps" in lowered or "多径" in text or "时延扩展" in text:
         return False
-    if any(word in lowered for word in ("全部信道", "所有信道", "all channels", "5个信道", "五个信道")):
+    if any(word in lowered for word in ("全部信道", "所有信道", "all channels")):
         return False
-    if _channels(text) or _rician_ambiguous(text):
-        return True
-    return "信道" in text or "channel" in lowered
+    return bool(re.search(r"信道|channel|莱斯|rician", lowered))
 
 
-def _representation(text: str) -> str | None:
+def parse_iq_representation(text: str) -> str | None:
     lowered = text.lower()
-    if any(word in lowered for word in ("星座图", "星座密度", "constellation")):
-        if "constellation_iq" in lowered or "融合" in text:
-            return "constellation_iq"
-        return "constellation"
-    if any(word in lowered for word in ("原始iq", "raw iq", "iq图", "iq 图", "iq 图像")):
-        return "raw_iq"
-    if any(word in lowered for word in ("融合图", "constellation_iq")):
+    if PAIRED_IQ_EXPORT in lowered:
+        return PAIRED_IQ_EXPORT
+    if "constellation_iq" in lowered or "融合图" in text or "融合成" in text:
         return "constellation_iq"
+    constellation_pattern = r"(?:星座(?:密度)?图?|\bconstellation\b)"
+    raw_iq_pattern = r"(?:(?:原始\s*|\braw[ _]+)i\s*/?\s*q|i\s*/?\s*q\s*图)"
+    constellation = bool(re.search(constellation_pattern, lowered))
+    raw_iq = bool(re.search(raw_iq_pattern, lowered))
+    if constellation and raw_iq:
+        for pattern, representation in ((constellation_pattern, "raw_iq"), (raw_iq_pattern, "constellation")):
+            if re.search(r"(?:不要|不画|不生成|不导出|不需要|不用)\s*" + pattern, lowered):
+                return representation
+        return PAIRED_IQ_EXPORT
+    if constellation:
+        return "constellation"
+    if raw_iq:
+        return "raw_iq"
     if any(word in lowered for word in ("只要i", "i only", "i路", "i 路")):
         return "i_only"
     if any(word in lowered for word in ("只要q", "q only", "q路", "q 路")):
@@ -677,25 +717,76 @@ def _representation(text: str) -> str | None:
     return None
 
 
-def _channels(text: str) -> list[str]:
+def parse_iq_channel_reply(text: str) -> str | None:
+    match = re.fullmatch(
+        r"(?:(?:请|帮我|我想|还是|就)\s*)*"
+        r"(?:(?:把\s*)?(?:信道\s*)?(?:更改|更换|修改|切换|改|换)\s*(?:信道\s*)?(?:为|成|到|用|[:：])?|用|选)?\s*"
+        r"(?:(?P<all>全部|所有|all)|(?P<awgn>awgn|高斯(?:白噪声)?)|(?P<rayleigh>rayleigh|瑞利|瑞丽)"
+        r"|(?:rician|莱斯)?[\s_]*(?:k\s*[:=：＝]?\s*)?(?P<k>[+-]?\d+(?:[.p]\d+)?(?:e[+-]?\d+)?)\s*(?:db)?)"
+        r"\s*(?:信道)?\s*(?:吧)?[。！!？?]?", text.strip(), re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    if match.lastgroup == "k":
+        # A bare scene count is not a channel answer.
+        if not re.search(r"rician|莱斯|k|db|信道", text, re.IGNORECASE):
+            return None
+        try:
+            return rician_condition(float(match["k"].lower().replace("p", ".")))
+        except ValueError:
+            return None
+    return match.lastgroup
+
+
+def parse_detection_channels(text: str) -> list[str]:
     lowered = text.lower()
+    lowered = re.sub(r"(?<![a-z])成\s*([=:：])\s*(?=[+-]?\d)", r"k\1", lowered)
+    if re.search(r"(?:全部|所有)[的 ]*信道|all channels", lowered) or re.fullmatch(r"(?:全部|所有|all)[。！!]?", lowered):
+        return ["all"]
     found: list[str] = []
-    if any(word in lowered for word in ("全部", "所有信道", "五个信道", "all channels")):
-        return list(CHANNELS)
     if any(word in lowered for word in ("awgn", "高斯", "白噪声")):
         found.append("awgn")
     if any(word in lowered for word in ("rayleigh", "瑞丽", "瑞利")):
         found.append("rayleigh")
-    for value in (0, 6, 12):
-        if re.search(rf"(?:rician[_\s-]?k?\s*=?\s*{value}|k\s*[=:]?\s*{value}|莱斯\s*{value})", lowered):
-            found.append(f"rician_k{value}")
+    for match in re.finditer(
+        r"(?<![a-z0-9])(?:rician[_\s]*k?|莱斯(?:信道)?\s*k?|k)\s*[:=：＝]?\s*"
+        r"([+-]?\d+(?:[.p]\d+)?(?:e[+-]?\d+)?)(?:\s*db)?(?![a-z0-9_.])",
+        lowered,
+    ):
+        try:
+            found.append(rician_condition(float(match[1].replace("p", "."))))
+        except ValueError:
+            continue
     return list(dict.fromkeys(found))
+
+
+def parse_synthesis_channels(text: str, current: list[str]) -> list[str] | None:
+    replacement = re.search(r"(?:把|将|从)\s*(.+?)(?:改成|改为|换成|替换为|替换成)\s*(.+)", text)
+    if replacement:
+        old, new = (parse_detection_channels(part) for part in replacement.groups())
+        if old and new and old != ["all"] and new != ["all"]:
+            return list(dict.fromkeys([*(condition for condition in current if condition not in old), *new]))
+    addition = re.search(r"加入|添加|加上|再加|新增|增加|加(?:一个|个|上)?|\badd\b", text, re.IGNORECASE)
+    if addition and re.search(r"(?:不|别|勿|不要|不用|无需|不必)\s*$", text[:addition.start()]):
+        addition = None
+    if addition:
+        added = parse_detection_channels(text[addition.end():])
+        if added and added != ["all"]:
+            return list(dict.fromkeys([*current, *added]))
+    channels = parse_detection_channels(text)
+    if not channels or channels == ["all"]:
+        return None
+    if re.search(r"去掉|删除|移除|去除|排除|不要|不加|不用|\bremove\b", text, re.IGNORECASE):
+        return [condition for condition in current if condition not in channels]
+    if addition:
+        return list(dict.fromkeys([*current, *channels]))
+    return channels
 
 
 def _rician_ambiguous(text: str) -> bool:
     lowered = text.lower()
     return ("莱斯" in text or "rician" in lowered) and not any(
-        re.search(rf"(?:k\s*[=:]?\s*{value}|莱斯\s*{value})", lowered) for value in (0, 6, 12)
+        condition.startswith("rician_k") for condition in parse_detection_channels(text)
     )
 
 

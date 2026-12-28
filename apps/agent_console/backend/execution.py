@@ -11,6 +11,7 @@ from typing import Any, Callable
 from .chat import result_message
 from .evidence import artifact_record
 from .settings import Settings
+from .skills_catalog import IQ_EXPORT_PAIR, PAIRED_IQ_EXPORT
 from .state import RunStore, utc_now
 
 
@@ -102,12 +103,16 @@ def _expected_artifacts(step: dict[str, Any]) -> tuple[list[Path], list[str]]:
             path = _arg_value(command, flag)
             if path:
                 artifacts.append(path)
+        if "--sig53-root" in command:
+            pool = _arg_value(command, "--pool")
+            dataset = _arg_value(command, "--dataset")
+            artifacts.extend([pool.with_suffix(".json"), dataset.with_suffix(".json"),
+                              dataset.parent / "sig53_provenance.csv"])
     elif step_id == "image_export":
         out_dir = _arg_value(command, "--out-dir")
         if out_dir:
-            previews = sorted(out_dir.glob("*.png"))
-            artifacts.extend(previews)
             expected = max(1, len(_multi_arg_values(command, "--rows")))
+            prefixes = [""]
             if str(_arg_value(command, "--condition")) == "all":
                 import h5py
 
@@ -119,17 +124,33 @@ def _expected_artifacts(step: dict[str, Any]) -> tuple[list[Path], list[str]]:
                             for value in handle["condition"][:]
                         }
                     prefix = str(_arg_value(command, "--prefix") or "scene")
-                    for condition in sorted(conditions):
-                        for index in range(expected):
-                            path = out_dir / f"{prefix}_{condition}_{index:04d}.png"
-                            if not path.is_file():
-                                missing.append(str(path))
+                    prefixes = [f"{prefix}_{condition}_" for condition in sorted(conditions)]
                     if not conditions:
                         missing.append("image export input has no conditions")
                 except (OSError, KeyError, TypeError):
                     missing.append("cannot verify all-condition image outputs against the input dataset")
-            elif len(previews) < expected:
-                missing.append(f"{out_dir}/*.png (need at least {expected})")
+            paired = str(_arg_value(command, "--representation")) == PAIRED_IQ_EXPORT
+            directories = [out_dir / key for key in IQ_EXPORT_PAIR] if paired else [out_dir]
+            file_names = []
+            for directory in directories:
+                previews = sorted(path for path in directory.glob("*.png") if path.is_file())
+                artifacts.extend(previews)
+                file_names.append({path.name for path in previews})
+                for prefix in prefixes:
+                    if sum(path.name.startswith(prefix) for path in previews) < expected:
+                        missing.append(f"{directory}/{prefix}*.png (need at least {expected})")
+            if paired:
+                from PIL import Image
+
+                for name in sorted(file_names[0] ^ file_names[1]):
+                    absent = directories[1] if name in file_names[0] else directories[0]
+                    missing.append(str(absent / name))
+                for path in artifacts:
+                    try:
+                        with Image.open(path, formats=["PNG"]) as image:
+                            image.verify()
+                    except (OSError, SyntaxError):
+                        missing.append(f"unreadable PNG: {path}")
     elif step_id == "fingerprint_detect":
         result = _arg_value(command, "--out")
         if result:
@@ -300,6 +321,8 @@ def execute_plan(
         "artifacts": {},
         "failure": None,
     }
+    if (plan.get("config") or {}).get("pool_mode") == "sig53":
+        manifest["baseband_source"] = plan["config"]["source"]
     _write_json(manifest_path, manifest)
     try:
         _materialize_runtime_files(plan, run_dir)

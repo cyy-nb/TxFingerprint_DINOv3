@@ -98,7 +98,7 @@ token 缓存目录：[work/tx_fingerprint/token_cache]
 | --- | --- | --- |
 | stage | required | `featurize`, `train`, `all`, or `validate`. |
 | `--data` | `datasets/tx_fingerprint/token_2048_3000scene.h5` | Contract-valid HDF5 dataset. |
-| `--conditions` | all five | Comma-separated subset of `awgn`, `rayleigh`, `rician_k0`, `rician_k6`, `rician_k12`. |
+| `--conditions` | all dataset conditions | Comma-separated subset of actual dataset labels, including custom labels such as `rician_k-3` and `rician_k3p5`. |
 | `--cache-dir` | `work/tx_fingerprint/token_cache` | Token cache root. Use a separate directory for custom data. |
 | `--model-mode` | `train_new` | `train_new` trains on the selected dataset; `use_formal_3000` reuses the formal checkpoints and only evaluates. |
 | `--checkpoint-dir` | `work/tx_fingerprint/token_checkpoints` | New-training output directory. Must be overridden for non-formal data. |
@@ -150,7 +150,7 @@ python skills/rf-fingerprint-detect/scripts/run.py train --conditions awgn
 python skills/rf-fingerprint-detect/scripts/run.py validate
 ```
 
-Featurizing all five conditions takes hours and about 118 GiB of cache. Use
+Featurizing all five baseline conditions for the formal dataset takes hours and about 118 GiB of cache. Use
 `--conditions` to work one channel at a time, and `--resume` to continue an
 interrupted preallocated cache.
 

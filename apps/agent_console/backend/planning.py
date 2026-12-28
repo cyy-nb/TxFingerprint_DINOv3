@@ -2,15 +2,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+from txfpdinov3.channel_conditions import DEFAULT_CONDITIONS, ordered_conditions
+
 from .evidence import check_contract
 from .intent import heuristic_intent, resolve_intent
 from .settings import Settings
+from .skills_catalog import IQ_EXPORT_PAIR, PAIRED_IQ_EXPORT
 
 
 STAGE_STEPS = {
@@ -26,9 +30,6 @@ STAGE_PREREQUISITES = {
     "fingerprint_detect": ("signal_synthesis", "validate_dataset"),
     "report": ("signal_synthesis", "validate_dataset", "fingerprint_detect", "validate_result"),
 }
-
-DATASET_CONDITIONS = ("awgn", "rayleigh", "rician_k0", "rician_k6", "rician_k12")
-
 
 class PlanningError(RuntimeError):
     pass
@@ -61,7 +62,68 @@ def error_plan(message: str) -> dict[str, Any]:
     )
 
 
-def _pipeline_dry_run(project_root: Path, run_root: Path, preset: str) -> dict[str, Any]:
+def requests_sig53(request: str) -> bool:
+    return bool(re.search(r"(?<![a-z0-9])(?:torch[\s_-]?)?sig[\s_-]?53(?![a-z0-9])", request, re.IGNORECASE))
+
+
+def requests_all_sig53_modulations(request: str) -> bool:
+    scope = re.search(r"(?:全(?:部|量)|所有)\s*(?:(?:53|五十三)\s*种\s*)?调制|(?:53|五十三)\s*种\s*调制", request)
+    if scope is None:
+        return False
+    if re.search(r"(?:不用|不要|无需|不必|不是|并非|不想|别)\s*(?:把|用|使用|跑|做|选|生成)?\s*$", request[:scope.start()]):
+        return False
+    if re.search(r"(?:生成|制定|建立|创建|给出|安排|列出).{0,10}计划|只做计划|只规划", request):
+        return True
+    return not re.search(r"多少|几种|有哪些|哪几种|是否|能否|能不能|支持吗|(?:可以|支持).{0,16}[吗？?]|列出|清单", request)
+
+
+def sig53_inventory(project_root: Path) -> dict[str, Any]:
+    try:
+        from txfpdinov3.data.sig53_source import read_inventory
+
+        return read_inventory(project_root / "datasets" / "sig53")
+    except (ImportError, OSError, ValueError) as error:
+        return {"error": str(error), "class_counts": {}}
+
+
+def sig53_sampling_params(request: str) -> dict[str, Any]:
+    text = request.lower()
+    indices = re.search(r"(?:样本索引|索引|indices|index)\s*[=:：]?\s*(\d+(?:\s*[,，、]\s*\d+)*)", text)
+    if indices:
+        values = [int(index) for index in re.findall(r"\d+", indices[1])]
+        return {"sig53_indices": values, "scenes": len(values)}
+    count = re.search(r"每(?:种|类)(?:调制(?:方式)?)?\s*(?:各|选取|选|取|抽取|抽|用)?\s*(\d+)\s*(?:条|个)", text)
+    if count is None:
+        count = re.search(r"(?<![\d.])([0-9]+)\s*(?:条|个)\s*(?:[a-z0-9_-]+\s*)?(?:样本|场景|基带|信号|iq)", text)
+    return {"scenes": int(count[1])} if count else {}
+
+
+def sig53_request_params(request: str, inventory: dict[str, Any]) -> dict[str, Any]:
+    text = request.lower()
+    classes = inventory["class_counts"]
+    explicit = re.search(r"(?:调制(?:方式)?|modulation)\s*[=:：]\s*([a-z0-9][a-z0-9_-]*)", text)
+    mentioned = re.findall(r"[a-z0-9]+(?:[_-][a-z0-9]+)*", text)
+    choices = list(dict.fromkeys(name for name in mentioned if name in classes))
+    if len(choices) > 1 and explicit is None:
+        raise ValueError("每次指纹实验使用一种调制，请指定本次要选的 Sig53 调制。")
+    selected = explicit[1] if explicit else (choices[0] if choices else None)
+    params = {"pool_mode": "sig53", "modulation": selected or (
+        "qpsk" if "qpsk" in classes else next(iter(classes), "qpsk")
+    ), **sig53_sampling_params(text)}
+    if params.get("sig53_indices") and selected is None and inventory.get("root"):
+        from txfpdinov3.data.sig53_source import read_sample
+
+        try:
+            sample, _ = read_sample(Path(inventory["root"]), params["sig53_indices"][0])
+        except (OSError, IndexError) as error:
+            raise ValueError(str(error)) from error
+        params["modulation"] = sample["modulation"]
+    return params
+
+
+def _pipeline_dry_run(
+    project_root: Path, run_root: Path, preset: str, *, options: list[str] | None = None,
+) -> dict[str, Any]:
     runner = project_root / "skills" / "rf-fingerprint-pipeline" / "scripts" / "run.py"
     if not runner.is_file():
         raise PlanningError(f"pipeline runner not found: {runner}")
@@ -73,7 +135,12 @@ def _pipeline_dry_run(project_root: Path, run_root: Path, preset: str) -> dict[s
         "--run-root",
         str(run_root),
         "--dry-run",
+        *(options or []),
     ]
+    timeout = 60
+    if options and "--sig53-root" in options:
+        scenes = int(options[options.index("--scenes") + 1]) if "--scenes" in options else 20
+        timeout = max(120, min(3600, 60 + 2 * scenes))
     completed = subprocess.run(
         command,
         cwd=project_root,
@@ -81,7 +148,7 @@ def _pipeline_dry_run(project_root: Path, run_root: Path, preset: str) -> dict[s
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=60,
+        timeout=timeout,
     )
     if completed.returncode != 0:
         raise PlanningError(
@@ -145,12 +212,6 @@ def _replace_last_arg(command: list[str], value: Any) -> None:
 
 def _apply_signal_options(steps: dict[str, dict[str, Any]], options: dict[str, Any], config: dict[str, Any]) -> None:
     command = steps["signal_synthesis"]["command"]
-    pool_mode = options.get("pool_mode")
-    if pool_mode not in {None, "fresh"}:
-        raise PlanningError("已停用原始池扩展，请使用独立生成。")
-    _set_arg(command, "--fresh", True)
-    config["pool_mode"] = "fresh"
-    config["fresh"] = True
     for flag, key in (
         ("--modulation", "modulation"),
         ("--snr-db", "snr_db"),
@@ -171,16 +232,18 @@ def _apply_signal_options(steps: dict[str, dict[str, Any]], options: dict[str, A
 
 
 def _apply_iq_options(steps: dict[str, dict[str, Any]], options: dict[str, Any], config: dict[str, Any]) -> None:
+    representation = options.get("representation")
     for step_id in ("image_check", "image_export"):
         command = steps[step_id]["command"]
         for flag, key in (
             ("--data", "data_path"),
             ("--condition", "condition"),
-            ("--representation", "representation"),
             ("--length", "length"),
             ("--image-size", "image_size"),
         ):
             _set_arg(command, flag, options.get(key))
+        if representation != PAIRED_IQ_EXPORT or step_id == "image_export":
+            _set_arg(command, "--representation", representation)
     export = steps["image_export"]["command"]
     _set_arg(export, "--color-mode", options.get("color_mode", "color"))
     _set_multi_arg(export, "--rows", options.get("rows"))
@@ -239,7 +302,7 @@ def _apply_report_options(steps: dict[str, dict[str, Any]], options: dict[str, A
         )
 
 
-def _dataset_conditions(path: Path) -> set[str] | None:
+def dataset_conditions(path: Path) -> set[str] | None:
     try:
         import h5py
 
@@ -257,7 +320,7 @@ def _condition_blockers(path: Path, conditions: list[str] | None) -> list[str]:
     requested = [item for item in (conditions or []) if item and item != "all"]
     if not requested:
         return []
-    available = _dataset_conditions(path)
+    available = dataset_conditions(path)
     if available is None:
         return []
     missing = [item for item in requested if item not in available]
@@ -327,6 +390,32 @@ def _plan_risk(
     }
 
 
+def _sig53_dry_run(
+    project_root: Path, run_root: Path, preset: str, signal: dict[str, Any], detect: dict[str, Any],
+) -> dict[str, Any]:
+    options = ["--sig53-root", str(project_root / "datasets" / "sig53")]
+    if signal.get("sig53_indices") is not None:
+        options.extend(["--sig53-indices", ",".join(map(str, signal["sig53_indices"]))])
+    if (generated := signal.get("dataset_conditions")) and tuple(generated) != DEFAULT_CONDITIONS:
+        options.extend(["--dataset-conditions", ",".join(generated)])
+    for flag, value in (
+        ("--scenes", signal.get("scenes")), ("--modulation", signal.get("modulation")),
+        ("--pool-seed", signal.get("pool_seed")), ("--sig53-length", signal.get("length")),
+        ("--epochs", detect.get("epochs")), ("--model-mode", detect.get("model_mode")),
+        ("--conditions", ",".join(detect.get("conditions") or ())),
+    ):
+        if value is not None and value != "":
+            options.extend([flag, str(value)])
+    return _pipeline_dry_run(project_root, run_root, preset, options=options)
+
+
+def _apply_sig53_source(config: dict[str, Any], dry_run: dict[str, Any]) -> None:
+    config.update(
+        pool_mode="sig53", sig53_root=dry_run["config"]["sig53_root"], source=dry_run.get("source"),
+        sig53_selection=dry_run["config"]["sig53_selection"], free_disk_gib=dry_run["preflight"]["free_disk_gib"],
+    )
+
+
 def pipeline_plan(
     project_root: Path,
     run_root: Path,
@@ -335,7 +424,9 @@ def pipeline_plan(
     stage_params: dict[str, dict[str, Any]] | None = None,
     profile_options: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    dry_run = _pipeline_dry_run(project_root, run_root, preset)
+    signal = (stage_params or {}).get("signal_synthesis", {})
+    detect = (stage_params or {}).get("fingerprint_detect", {})
+    dry_run = _sig53_dry_run(project_root, run_root, preset, signal, detect)
     steps = [{**step, "reason": "target"} for step in dry_run["dag"]]
     config = dry_run["config"]
     if stage_params is not None:
@@ -352,11 +443,18 @@ def pipeline_plan(
         if config["scenes"] >= 1000 or len(config["conditions"]) >= 5 or config["epochs"] > 1:
             risk.update(level="high", high_cost=True)
         risk.update(scenes=config["scenes"], conditions=config["conditions"], epochs=config["epochs"])
-    blockers = []
+    blockers = list(dry_run.get("blockers", []))
+    _apply_sig53_source(config, dry_run)
+    if not profile_options:
+        from txfpdinov3.data.transmitter_profiles import default_profile
+
+        profile = default_profile()
+        config.update(profile=profile["profile_id"], profile_sha256=profile["profile_sha256"])
     if stage_params is not None:
         for stage in STAGE_STEPS:
             blockers.extend(_target_blockers(stage, _step_index(steps)))
-    blockers.extend(signal_pool_blockers(steps))
+    if not blockers:
+        blockers.extend(signal_pool_blockers(steps))
     return seal_plan(
         {
             "planner": "rf-fingerprint-pipeline",
@@ -408,14 +506,24 @@ def _target_blockers(
     elif stage == "iq_imaging":
         export = steps.get("image_export")
         out_dir = _arg_value(export["command"], "--out-dir") if export else None
-        if out_dir and list(out_dir.glob("*.png")):
-            blockers.append(f"target imaging directory already contains PNG files: {out_dir}")
+        if out_dir:
+            paired = str(_arg_value(export["command"], "--representation")) == PAIRED_IQ_EXPORT
+            directories = [out_dir, *(out_dir / key for key in IQ_EXPORT_PAIR)] if paired else [out_dir]
+            if any(any(directory.glob("*.png")) for directory in directories):
+                blockers.append(f"target imaging directory already contains PNG files: {out_dir}")
     return blockers
 
 
 def signal_pool_blockers(steps: list[dict[str, Any]]) -> list[str]:
-    if any(step["step_id"] == "signal_synthesis" and "--fresh" not in step["command"] for step in steps):
-        return ["这份旧计划仍使用原始波形池，已停止支持；请重新生成独立信号计划。"]
+    for step in steps:
+        if step["step_id"] != "signal_synthesis":
+            continue
+        command = step["command"]
+        if "--sig53-root" in command:
+            if "--sig53-selection" not in command:
+                return ["Sig53 只读预检尚未通过，请重新生成计划。"]
+        else:
+            return ["这份旧计划的基带来源不是本地 Sig53，请重新生成计划。"]
     return []
 
 
@@ -431,11 +539,28 @@ def stage_plan(
         return error_plan(f"unsupported stage: {stage}")
     if scenes is not None and stage != "signal_synthesis":
         return error_plan("a custom scene count is only supported for signal_synthesis")
-    if scenes is not None and not 1 <= scenes <= 10000:
-        return error_plan(f"scene count must be between 1 and 10000: {scenes}")
+    if scenes is not None and scenes < 1:
+        return error_plan(f"scene count must be positive: {scenes}")
 
     resolved_options = dict(options or {})
-    dry_run = deepcopy(_pipeline_dry_run(project_root, run_root, preset))
+    if stage == "fingerprint_detect" and resolved_options.get("conditions") == ["all"]:
+        data_path = resolved_options.get("data_path")
+        available = dataset_conditions(project_root / data_path) if data_path else None
+        if not available:
+            return error_plan("无法读取输入数据集的信道，请提供信号生成产出的 dataset.h5。")
+        try:
+            resolved_options["conditions"] = ordered_conditions(available)
+        except ValueError as error:
+            return error_plan(f"数据集包含无效的信道标签：{error}")
+    if stage == "signal_synthesis":
+        modulation = resolved_options.get("modulation") or "qpsk"
+        if scenes is not None:
+            count = sig53_inventory(project_root)["class_counts"].get(modulation.lower())
+            if count is not None and scenes > count:
+                return error_plan(f"本地 Sig53 的 {modulation} 有 {count:,} 条样本，请求了 {scenes:,} 条。")
+        dry_run = _sig53_dry_run(project_root, run_root, preset, {**resolved_options, "scenes": scenes}, {})
+    else:
+        dry_run = deepcopy(_pipeline_dry_run(project_root, run_root, preset))
     steps = _step_index(dry_run["dag"])
     config = dict(dry_run["config"])
     if scenes is not None:
@@ -448,9 +573,10 @@ def stage_plan(
         config["scenes_override"] = scenes
 
     if stage == "signal_synthesis":
-        resolved_options.setdefault("pool_mode", "fresh")
         _apply_signal_options(steps, resolved_options, config)
-        config["conditions"] = list(DATASET_CONDITIONS)
+        _apply_sig53_source(config, dry_run)
+        config["conditions"] = list(resolved_options.get("dataset_conditions") or DEFAULT_CONDITIONS)
+        config["dataset_conditions"] = list(config["conditions"])
     elif stage == "iq_imaging":
         _apply_iq_options(steps, resolved_options, config)
     elif stage == "fingerprint_detect":
@@ -462,7 +588,7 @@ def stage_plan(
     reasons = {step_id: "target" for step_id in STAGE_STEPS[stage]}
     skipped: list[dict[str, str]] = []
     contract_checks: list[dict[str, Any]] = []
-    blockers = _target_blockers(stage, steps)
+    blockers = [*_target_blockers(stage, steps), *dry_run.get("blockers", [])]
 
     need_dataset = stage in {"iq_imaging", "fingerprint_detect"}
 
@@ -507,12 +633,35 @@ def stage_plan(
                     blockers.extend(_condition_blockers(dataset, requested))
                 elif stage == "fingerprint_detect":
                     blockers.extend(_condition_blockers(dataset, resolved_options.get("conditions")))
+                    if config.get("model_mode") == "use_formal_3000":
+                        checkpoint_root = project_root / "work" / "tx_fingerprint" / "token_checkpoints"
+                        missing = [
+                            condition for condition in config["conditions"]
+                            if not (checkpoint_root / f"{condition}.pt").is_file()
+                        ]
+                        if missing:
+                            blockers.append(
+                                f"正式 3000 样本模型缺少这些信道的检查点：{'、'.join(missing)}。"
+                                "可选择「新数据集重新训练」。"
+                            )
             else:
                 blockers.append(f"existing dataset failed the contract: {dataset}")
         elif explicit_dataset:
             blockers.append(f"specified dataset does not exist: {dataset}")
         else:
             selected.update(("signal_synthesis", "validate_dataset"))
+
+    if "signal_synthesis" in selected and stage != "signal_synthesis":
+        upstream = _sig53_dry_run(project_root, run_root, preset, {}, resolved_options if stage == "fingerprint_detect" else {})
+        source_steps = _step_index(upstream["dag"])
+        steps["signal_synthesis"]["command"] = source_steps["signal_synthesis"]["command"]
+        steps["validate_dataset"]["command"] = source_steps["validate_dataset"]["command"]
+        if stage == "report":
+            metadata = _arg_value(source_steps["report"]["command"], "--sig53-dataset-metadata")
+            _set_arg(steps["report"]["command"], "--sig53-dataset-metadata", metadata)
+        _apply_sig53_source(config, upstream)
+        config["fresh"] = False
+        blockers.extend(upstream["blockers"])
 
     selected_plan = _ordered_steps(dry_run["dag"], selected, reasons)
     blockers.extend(signal_pool_blockers(selected_plan))
@@ -529,6 +678,9 @@ def stage_plan(
         notes.append(
             "The custom transmitter profile is stored as a runtime file and written only after execution is confirmed."
         )
+    risk = _plan_risk(preset, config, selected_plan)
+    if stage == "signal_synthesis" and (scenes or config["scenes"]) >= 1000:
+        risk.update(level="high", high_cost=True)
     return seal_plan(
         {
             "planner": "rf-fingerprint-pipeline+stage",
@@ -538,7 +690,7 @@ def stage_plan(
             "run_root": str(run_root),
             "config": config,
             "steps": selected_plan,
-            "risk": _plan_risk(preset, config, selected_plan),
+            "risk": risk,
             "skipped": skipped,
             "contract_checks": contract_checks,
             "blockers": blockers,
@@ -556,18 +708,32 @@ def build_plan(
     preset: str | None = None,
     settings: Settings | None = None,
 ) -> dict[str, Any]:
+    if requests_all_sig53_modulations(request):
+        return error_plan("Sig53 全调制请求需要多份计划，请从 Web Agent 聊天入口提交。")
+    if requests_sig53(request):
+        selected_preset = preset or ("formal" if re.search(r"\bformal\b|正式", request, re.IGNORECASE) else "smoke")
+        try:
+            signal = sig53_request_params(request, sig53_inventory(project_root))
+            from .pipeline_draft import normalize_pipeline_params
+
+            stages = normalize_pipeline_params({"signal_synthesis": signal}, selected_preset)
+            return pipeline_plan(project_root, run_root, selected_preset, stage_params=stages)
+        except (ValueError, PlanningError, subprocess.SubprocessError) as error:
+            return error_plan(str(error))
     intent = resolve_intent(request, settings) if settings is not None else heuristic_intent(request)
     selected_preset = preset or intent.preset
     try:
         if intent.mode == "pipeline":
             plan = pipeline_plan(project_root, run_root, selected_preset)
         elif intent.mode == "stage" and intent.stage is not None:
+            sampling = sig53_request_params(request, sig53_inventory(project_root)) if intent.stage == "signal_synthesis" else {}
             plan = stage_plan(
                 project_root,
                 run_root,
                 intent.stage,
                 selected_preset,
-                scenes=intent.scenes,
+                scenes=sampling.get("scenes", intent.scenes),
+                options=sampling,
             )
         else:
             plan = error_plan("intent is unresolved; phrase the request as a pipeline or a named stage")

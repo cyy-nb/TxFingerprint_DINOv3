@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://txfingerprint.local/schemas/request-plan.schema.json",
+  "title": "RF Fingerprint Agent Request Plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_root", "request", "selected_functions", "inputs", "dependencies", "execution", "confirmation", "search_scope", "stop_on_failure", "created_at"],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "project_root": {"type": "string", "minLength": 1},
+    "request": {"type": "string", "minLength": 1},
+    "selected_functions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "enum": ["signal_synthesis", "iq_imaging", "fingerprint_detect", "report", "contracts", "pipeline"]}
+    },
+    "inputs": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/input"}
+    },
+    "dependencies": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["step_id", "function", "reason", "depends_on", "command", "expected_artifacts", "contract_steps"],
+        "properties": {
+          "step_id": {"type": "string", "minLength": 1},
+          "function": {"type": "string", "enum": ["signal_synthesis", "iq_imaging", "fingerprint_detect", "report", "contracts", "pipeline"]},
+          "reason": {"type": "string", "minLength": 1},
+          "depends_on": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "contract_steps": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+          "command": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+          "expected_artifacts": {"type": "array", "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "execution": {"$ref": "#/$defs/execution"},
+    "confirmation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required", "reasons", "confirmed", "confirmed_at"],
+      "properties": {
+        "required": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"type": "string"}},
+        "confirmed": {"type": "boolean"},
+        "confirmed_at": {"type": ["string", "null"]}
+      }
+    },
+    "search_scope": {"type": "string", "const": "current_project_only"},
+    "stop_on_failure": {"type": "boolean", "const": true},
+    "created_at": {"type": "string", "minLength": 1}
+  },
+  "$defs": {
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "source", "contract_status", "readable"],
+      "properties": {
+        "path": {"type": ["string", "null"]},
+        "source": {"type": "string", "enum": ["user", "current_project", "current_conversation", "generated"]},
+        "source_run": {"type": ["string", "null"]},
+        "contract_status": {"type": "string", "enum": ["passed", "failed", "not_checked", "not_applicable"]},
+        "readable": {"type": "boolean"}
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["preset", "run_root", "fresh_waveforms", "overwrite", "model_mode"],
+      "properties": {
+        "preset": {"type": "string", "enum": ["smoke", "formal"]},
+        "run_root": {"type": "string", "minLength": 1},
+        "fresh_waveforms": {"type": "boolean", "const": true},
+        "overwrite": {"type": "boolean"},
+        "model_mode": {"type": "string", "enum": ["train_new", "use_formal_3000", "not_applicable"]},
+        "scenes": {"type": ["integer", "null"], "minimum": 1},
+        "conditions": {"type": "array", "items": {"type": "string"}},
+        "rician_k_dbs": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"type": "number"}},
+        "modulation": {"type": ["string", "null"]},
+        "epochs": {"type": ["integer", "null"], "minimum": 1},
+        "profile": {"type": ["string", "null"]},
+        "high_cost": {"type": "boolean"},
+        "reuse_run_root": {"type": "boolean"},
+        "seeds": {"type": "object", "additionalProperties": {"type": "integer"}}
+      }
+    }
+  }
+}

@@ -9,10 +9,11 @@ paths, checks preconditions, and validates the produced artifact.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
-from hashlib import sha256
+from hashlib import file_digest, sha256
 from pathlib import Path
 
 
@@ -179,8 +180,8 @@ def build_dataset(args) -> None:
                 str(args.tau_rms_us),
                 "--taps",
                 str(args.taps),
-                "--k-dbs",
-                args.k_dbs,
+                *(["--dataset-conditions", args.dataset_conditions] if args.dataset_conditions is not None
+                  else [f"--k-dbs={args.k_dbs}"]),
                 *(["--profile", str(resolve(args.profile))] if args.profile else []),
                 *(["--source-pool-sha256", source_digest] if source_digest is not None else []),
                 "--seed",
@@ -192,20 +193,41 @@ def build_dataset(args) -> None:
     run(VALIDATE, ["dataset", str(dataset)])
 
 
-def validate_k_dbs(value: str) -> list[float]:
-    """Reject partially supported K values before any artifact is touched."""
-    try:
-        parsed = [float(item) for item in value.split(",") if item.strip()]
-    except ValueError as exc:
-        raise SystemExit(f"--k-dbs must be a comma-separated numeric list: {value!r}") from exc
-    if parsed != [0.0, 6.0, 12.0]:
-        raise SystemExit(
-            "the published contract supports exactly Rician K=0,6,12 dB; custom K values require a new contract version"
-        )
-    return parsed
+def build_from_sig53(args) -> None:
+    from txfpdinov3.data.sig53_source import PROVENANCE_FILE, read_selection, write_pool, write_provenance
+
+    pool = resolve(args.pool)
+    dataset = resolve(args.dataset)
+    provenance = dataset.parent / PROVENANCE_FILE
+    outputs = (pool, pool.with_suffix(".json"), dataset, dataset.with_suffix(".json"), provenance)
+    source_root = resolve(args.sig53_root).resolve()
+    if any(path.resolve().is_relative_to(source_root) for path in outputs):
+        raise SystemExit("Sig53 outputs must be outside the read-only dataset directory")
+    if not args.force and any(path.exists() for path in outputs):
+        raise SystemExit("Sig53 outputs already exist; use a new run directory")
+    matrix, source = read_selection(
+        source_root, args.scenes, args.length, args.pool_seed, getattr(args, "modulation", "qpsk"),
+        indices=getattr(args, "sig53_indices", None),
+    )
+    if args.sig53_selection != source["selection_sha256"]:
+        raise SystemExit("Sig53 source selection changed after preflight; create a new plan")
+    write_pool(pool, matrix, source)
+    build_dataset(args)
+    write_provenance(dataset, source, provenance)
+    metadata_path = dataset.with_suffix(".json")
+    metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+    metadata["baseband_source"] = {key: value for key, value in source.items() if key != "samples"}
+    with provenance.open("rb") as stream:
+        metadata["provenance"] = {
+            "path": provenance.name, "rows": metadata["counts"]["captures"],
+            "sha256": file_digest(stream, "sha256").hexdigest(),
+        }
+    metadata_path.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def main() -> int:
+    from txfpdinov3.channel_conditions import parse_conditions, parse_k_dbs
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "stage",
@@ -232,12 +254,18 @@ def main() -> int:
     parser.add_argument("--snr-db", type=float, default=10.0)
     parser.add_argument("--tau-rms-us", type=float, default=5.0)
     parser.add_argument("--taps", type=int, default=20)
-    parser.add_argument(
+    channel_args = parser.add_mutually_exclusive_group()
+    channel_args.add_argument(
         "--k-dbs",
         default="0,6,12",
-        help="fixed published conditions; only 0,6,12 is accepted",
+        help="distinct Rician K values in dB, e.g. --k-dbs=-3,3.5,9; default: 0,6,12",
     )
+    channel_args.add_argument("--dataset-conditions", help="exact comma-separated channel conditions")
     parser.add_argument("--pool-seed", type=int, default=20261128)
+    parser.add_argument("--sig53-root", help="read a local clean Sig53 LMDB instead of synthesizing baseband")
+    parser.add_argument("--sig53-selection", help="SHA-256 returned by the Sig53 pipeline preflight")
+    parser.add_argument("--sig53-indices", type=lambda value: tuple(map(int, value.split(","))),
+                        help="comma-separated original Sig53 row indices, one per scene")
     parser.add_argument("--dataset-seed", type=int, default=20261122)
     parser.add_argument(
         "--profile",
@@ -255,9 +283,24 @@ def main() -> int:
     if args.pool is None:
         capacity = args.pool_scenes if args.pool_scenes is not None else args.scenes
         args.pool = f"datasets/tx_fingerprint/source_{args.modulation}_iq_len4096_{capacity}.h5"
-    validate_k_dbs(args.k_dbs)
+    try:
+        if args.dataset_conditions is not None:
+            parse_conditions(args.dataset_conditions)
+        else:
+            parse_k_dbs(args.k_dbs)
+    except ValueError as error:
+        parser.error(str(error))
     if args.pool_scenes is not None and args.pool_scenes < args.scenes:
         raise SystemExit("--pool-scenes must be at least --scenes")
+
+    if args.sig53_root or args.sig53_selection or args.sig53_indices is not None:
+        if not args.sig53_root or not args.sig53_selection or args.stage != "all":
+            parser.error("Sig53 requires stage all, a source root, and a preflight selection hash")
+        try:
+            build_from_sig53(args)
+        except (OSError, ValueError) as error:
+            parser.exit(1, f"Sig53: {error}\n")
+        return 0
 
     if args.stage in ("pool", "all"):
         build_pool(args)

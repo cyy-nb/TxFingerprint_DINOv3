@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from txfpdinov3.channel_conditions import ordered_conditions, rician_k_db
+
 
 def project_root() -> Path:
     """Locate the experiment repository from an env var or by walking upward."""
@@ -67,6 +69,15 @@ def load_sources(paths: list[Path]) -> tuple[dict, dict]:
                 raise SystemExit(f"condition {condition} supplied twice")
             conditions[condition] = entry
 
+    try:
+        data["conditions"] = ordered_conditions([*data["conditions"], *conditions])
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    for condition in conditions.keys() - data["condition_labels"].keys():
+        value = rician_k_db(condition)
+        label = str(value).removesuffix(".0")
+        data["condition_labels"][condition] = f"莱斯 K={label} dB"
+
     profile = {}
     first = dict(protocols[0]) if protocols else {}
     for key in ("profile_id", "profile_sha256"):
@@ -104,12 +115,19 @@ def markdown(combined: dict, spec: dict) -> str:
     feature_labels = spec["feature_labels"]
     condition_labels = spec["condition_labels"]
     order = [c for c in spec["conditions"] if c in combined["conditions"]]
+    source = combined["protocol"].get("sig53_source")
+    source_lines = [
+        f"基带来源为 Sig53 {source['sig53_release']}，调制为 `{source.get('modulation', 'qpsk')}`，"
+        f"LMDB 为 `{source['sig53_lmdb_relpath']}`。",
+        "[逐条溯源清单](../sig53_provenance.csv) · [数据集元数据](../dataset.json)",
+    ] if source else []
 
     lines = [
         "# 发射机指纹检测结果",
         "",
         f"条件数：{len(order)}；每个条件覆盖 {len(spec['features'])} 种指纹。",
         f"发射机剖面：{combined['protocol'].get('profile_id') or 'legacy/unspecified'}。",
+        *source_lines,
         "阈值为验证集负样本在目标虚警率下的分位点，测试集只评估一次。",
         "",
         "## 逐指纹指标",
@@ -210,32 +228,74 @@ def line_chart(combined: dict, spec: dict, out: Path) -> None:
 
     order = [condition for condition in spec["conditions"] if condition in combined["conditions"]]
     positions = np.arange(len(spec["features"]))
-    figure, axes = plt.subplots(3, 1, figsize=(10, 10), dpi=180, sharex=True)
+    colors = ("#31699f", "#77618e", "#c4822c", "#b65343", "#4d8b82")
+    markers = ("o", "s", "^", "D", "P")
+    figure, axes = plt.subplots(3, 1, figsize=(11.5, 12.5), dpi=180, sharex=True)
+    figure.set_facecolor("#fafaf8")
     for axis, metric, label in zip(
         axes, ("auc", "pd", "pfa"), ("AUC", "PD（检测率）", "PFA（实测虚警率）")
     ):
+        endpoints = [combined["conditions"][condition]["features"][spec["features"][-1]][metric] for condition in order]
+        label_order = sorted(range(len(order)), key=lambda index: endpoints[index])
+        label_heights = {}
+        previous_height = -0.03
+        for index in label_order:
+            height = max(float(np.clip(endpoints[index], 0.04, 0.96)), previous_height + 0.065)
+            label_heights[index] = height
+            previous_height = height
+        overflow = max(0.0, previous_height - 0.96)
+        label_heights = {index: height - overflow for index, height in label_heights.items()}
         for condition in order:
+            condition_index = spec["conditions"].index(condition)
+            color = colors[condition_index % len(colors)]
             values = [combined["conditions"][condition]["features"][feature][metric] for feature in spec["features"]]
             axis.plot(
                 positions,
                 values,
-                marker="o",
-                markersize=4,
-                linewidth=1.6,
-                color=f"C{spec['conditions'].index(condition)}",
+                marker=markers[condition_index % len(markers)],
+                markersize=6.5,
+                linewidth=2.5,
+                color=color,
+                zorder=3,
                 label=spec["condition_labels"][condition],
             )
-        axis.set_ylabel(label)
+            label_height = label_heights[order.index(condition)]
+            annotation = axis.annotate(
+                f"{values[-1]:.3f}",
+                xy=(positions[-1], values[-1]),
+                xytext=(positions[-1] + 0.23, label_height),
+                color=color,
+                fontsize=10,
+                fontweight="bold",
+                va="center",
+                arrowprops={"arrowstyle": "-", "color": color, "alpha": 0.55, "linewidth": 0.8}
+                if abs(label_height - values[-1]) > 0.015 else None,
+            )
+            annotation.set_gid("endpoint-label")
+        if metric == "auc":
+            baseline = axis.axhline(0.5, color="#a8adb5", linestyle="--", linewidth=1.1, zorder=1)
+            baseline.set_gid("chance-reference")
+            axis.text(0.01, 0.51, "chance = 0.5", transform=axis.get_yaxis_transform(), color="#9299a3", fontsize=9)
+        axis.set_facecolor("white")
+        axis.set_title(label, loc="left", fontsize=13, pad=12)
+        axis.set_ylabel(label, fontsize=11, labelpad=10)
         axis.set_ylim(-0.03, 1.03)
+        axis.set_xlim(-0.15, positions[-1] + 0.95)
         axis.set_yticks(np.linspace(0, 1, 6))
-        axis.grid(True, alpha=0.25)
+        axis.tick_params(axis="both", labelsize=10, labelbottom=True)
+        axis.set_axisbelow(True)
+        axis.grid(axis="y", color="#e3e7ec", linewidth=1)
+        axis.spines[["top", "right"]].set_visible(False)
+        for spine in ("left", "bottom"):
+            axis.spines[spine].set_color("#252525")
+            axis.spines[spine].set_linewidth(1.1)
     axes[-1].set_xticks(positions)
     axes[-1].set_xticklabels([spec["feature_labels"][feature] for feature in spec["features"]])
-    axes[-1].set_xlabel("指纹类型（离散类别）")
-    figure.suptitle("各信道指纹检测指标对比", fontsize=14, y=0.98)
+    axes[-1].set_xlabel("指纹类型（离散类别）", fontsize=11, labelpad=12)
+    figure.suptitle("各信道指纹检测指标对比", fontsize=17, y=0.985)
     handles, labels = axes[0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0.95), ncol=3, frameon=False)
-    figure.tight_layout(rect=(0, 0, 1, 0.9))
+    figure.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, 0.015), ncol=3, frameon=False, fontsize=10)
+    figure.tight_layout(rect=(0.02, 0.075, 0.99, 0.96), h_pad=2.3)
     out.parent.mkdir(parents=True, exist_ok=True)
     figure.savefig(out)
     plt.close(figure)
@@ -246,9 +306,17 @@ def main() -> int:
     parser.add_argument("inputs", nargs="+", type=Path, help="result JSON file(s)")
     parser.add_argument("--out-dir", default="results/skill_report")
     parser.add_argument("--metrics", default="auc,pd")
+    parser.add_argument("--sig53-dataset-metadata", type=Path)
     args = parser.parse_args()
 
     combined, spec = load_sources([resolve(path) for path in args.inputs])
+    if args.sig53_dataset_metadata:
+        dataset_metadata = json.loads(resolve(args.sig53_dataset_metadata).read_text(encoding="utf-8"))
+        combined["protocol"]["sig53_source"] = {
+            **dataset_metadata["baseband_source"],
+            "modulation": dataset_metadata.get("modulation", "qpsk"),
+        }
+        combined["protocol"]["sig53_provenance"] = dataset_metadata["provenance"]
     out_dir = resolve(Path(args.out_dir))
     out_dir.mkdir(parents=True, exist_ok=True)
 

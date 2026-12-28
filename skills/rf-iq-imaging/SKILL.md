@@ -62,9 +62,9 @@ Web Agent 的图像生成用于用户可视化。图像类型和颜色独立选�
 | 设置 | 默认值 | 说明 |
 | --- | --- | --- |
 | input `--data` / `--npy` | none | Choose one. HDF5 must contain an `iq` dataset; `.npy` must contain complex IQ. |
-| `--condition` | none | HDF5 only. Choose `awgn`, `rayleigh`, `rician_k0`, `rician_k6`, `rician_k12`, or `all` for every condition present in the dataset. |
-| `--rows` | `0` | Condition-relative offsets when `--condition` is used; global row numbers otherwise. One PNG is written per row. |
-| `--representation` | `constellation_iq` | `constellation_iq`, `constellation`, `raw_iq`, `i_only`, or `q_only`. |
+| `--condition` | none | HDF5 only. Choose any condition present in the dataset or `all`. Custom labels include `rician_k-3` and `rician_k3p5` for K=-3 and 3.5 dB. |
+| `--rows` | `0` | Condition-relative offsets when `--condition` is used; global row numbers otherwise. The separate-export mode writes two PNGs per row. Other modes write one. |
+| `--representation` | `constellation_iq` | `constellation_iq` fuses density, I, and Q. `constellation_and_iq` exports separate PNGs to `constellation/` and `raw_iq/`. Single outputs use `constellation`, `raw_iq`, `i_only`, or `q_only`. |
 | `--out-dir` | `work/iq_images` | Created if absent. Existing files with the same names are overwritten. |
 | `--prefix` | `scene` | Experiment HDF5 names include scene and variant, for example `<prefix>_scene0003_without_cfo.png`. Files without scene/variant metadata fall back to numbered names. |
 | `--image-size` | `448` | Advanced. Keep 448 for the DINOv3 experiment; other sizes change the patch grid. |

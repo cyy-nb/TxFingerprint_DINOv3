@@ -5,13 +5,25 @@ import shutil
 import unittest
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from apps.agent_console.backend.chat import result_view
 
 
 class ResultSummaryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        test_root = Path.cwd() / "output" / "agent_console_test_tmp"
+        test_root.mkdir(parents=True, exist_ok=True)
+        fixture = TemporaryDirectory(dir=test_root, prefix="result_view_")
+        self.addCleanup(fixture.cleanup)
+        self.root = Path(fixture.name)
+
     def record(self, *, failed: bool = False, root: Path | None = None) -> dict:
-        root = root or Path.cwd() / "output" / "example_run"
+        root = root or self.root
+        image_dir = root / "iq_images"
+        image_dir.mkdir(exist_ok=True)
+        for index in range(20):
+            (image_dir / f"scene_{index:04}.png").touch()
         names = [
             "source_pool.h5",
             "dataset.h5",
@@ -70,7 +82,20 @@ class ResultSummaryTests(unittest.TestCase):
             (
                 "signal_synthesis",
                 {"scenes": 30, "modulation": "qpsk", "fresh": True, "snr_db": 15},
-                "已独立生成 30 个 QPSK 源信号，并构建包含 5 种信道、7 种指纹变体的数据集（SNR 15 dB）。",
+                "已独立生成 30 个 QPSK 源信号，并构建包含 5 种信道"
+                "（AWGN、Rayleigh、Rician K=0 dB、Rician K=6 dB、Rician K=12 dB）、"
+                "7 种指纹变体的数据集（SNR 15 dB）。",
+            ),
+            (
+                "signal_synthesis",
+                {
+                    "scenes": 300,
+                    "modulation": "qpsk",
+                    "dataset_conditions": ["rician_k15"],
+                    "snr_db": 10,
+                },
+                "已生成 300 个 QPSK 源信号，并构建包含 1 种信道"
+                "（Rician K=15 dB）、7 种指纹变体的数据集（SNR 10 dB）。",
             ),
             (
                 "iq_imaging",
@@ -218,6 +243,7 @@ class ResultSummaryTests(unittest.TestCase):
                 "rician_k6": channel(0.82, 0.55, 0.04),
                 "rician_k12": channel(0.88, 0.65, 0.02),
                 "rician_k0": channel(0.79, 0.5, 0.05),
+                "rician_k15": channel(0.91, 0.7, 0.01),
             }
             path.write_text(json.dumps({"conditions": conditions}), encoding="utf-8")
             record = self.record(root=root)
@@ -236,7 +262,7 @@ class ResultSummaryTests(unittest.TestCase):
             )
             self.assertEqual(
                 [row["label"] for row in detection["rows"]],
-                ["AWGN", "莱斯 K=12 dB", "莱斯 K=6 dB", "莱斯 K=0 dB", "瑞利"],
+                ["AWGN", "莱斯 K=12 dB", "莱斯 K=6 dB", "莱斯 K=0 dB", "瑞利", "莱斯 K=15 dB"],
             )
             self.assertEqual(
                 detection["rows"][0]["cells"][0],

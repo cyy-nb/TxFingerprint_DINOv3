@@ -61,8 +61,9 @@ does not carry the scientific code, the Python environment, or model weights.
 - snr-db：10
 - tau-rms-us：5
 - taps：20
+- k-dbs：0,6,12（可自定义，单位 dB）
 
-请保留固定的信道、指纹类型和配对协议，并在完成后执行契约校验。
+保留 AWGN、瑞利、指纹类型和配对协议，完成后执行契约校验。
 ```
 
 生成前必须执行以下检查：
@@ -144,10 +145,11 @@ records both `profile_id` and `profile_sha256`.
 
 ## 不能自定义
 
-- The six impairment types, seven variants, and five channel conditions are
-  fixed by the shared contract. Do not add, remove, or rename them in a profile.
-- `--k-dbs` must remain `0,6,12`. Other Rician K values require a new contract
-  version.
+- Keep the six impairment types and seven variants. The default channels are
+  AWGN, Rayleigh, and Rician K=`0,6,12` dB. Use `--k-dbs=-3,3.5,9` to
+  replace just the Rician K list, or `--dataset-conditions rayleigh,rician_k15`
+  to select the exact generated channels. Show the full list before approval.
+  The dataset records the explicit selection and its Rician K values.
 - Splits are assigned per base waveform before scenes are drawn; no waveform may
   cross train/validation/test.
 - Every scene/condition pair must contain all seven variants. `without_X` must

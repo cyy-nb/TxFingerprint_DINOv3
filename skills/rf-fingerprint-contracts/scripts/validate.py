@@ -17,6 +17,11 @@ from pathlib import Path
 
 import numpy as np
 
+from txfpdinov3.channel_conditions import (
+    REFERENCE_CONDITIONS, condition_k_dbs, condition_names, ordered_conditions,
+    parse_conditions, parse_k_dbs, rician_k_db,
+)
+
 CONTRACT_PATH = Path(__file__).resolve().parents[1] / "contracts.json"
 
 
@@ -29,6 +34,56 @@ def _labels(dataset) -> np.ndarray:
     if values.dtype.kind == "S":
         return np.array([v.decode("utf-8") for v in values])
     return values.astype(str)
+
+
+def check_channel_conditions(handle, condition: np.ndarray, scene: np.ndarray, defaults: list[str]) -> list[str]:
+    observed = set(condition.tolist())
+    explicit = "dataset_conditions" in handle.attrs
+    if "k_dbs" not in handle.attrs:
+        if explicit:
+            return ["dataset_conditions requires k_dbs metadata"]
+        unknown = sorted(observed.difference(defaults))
+        return [f"unexpected conditions without k_dbs metadata: {unknown}"] if unknown else []
+
+    declared = handle.attrs["k_dbs"]
+    if not isinstance(declared, np.ndarray) or declared.ndim != 1 or declared.dtype.kind not in "fiu":
+        return ["k_dbs must be a one-dimensional numeric list"]
+    try:
+        if explicit:
+            names = handle.attrs["dataset_conditions"]
+            if not isinstance(names, np.ndarray) or names.ndim != 1 or names.dtype.kind not in "SUO":
+                return ["dataset_conditions must be a one-dimensional list of channel names"]
+            expected_names = parse_conditions(",".join(_labels(names).tolist()))
+            if tuple(declared.tolist()) != condition_k_dbs(expected_names):
+                return ["k_dbs does not match dataset_conditions metadata"]
+        else:
+            expected_names = condition_names(parse_k_dbs(",".join(map(str, declared.tolist()))))
+    except ValueError as error:
+        return [f"k_dbs: {error}"]
+    expected = set(expected_names)
+    if observed != expected:
+        return [f"channel metadata does not match dataset conditions (missing {sorted(expected - observed)}, extra {sorted(observed - expected)})"]
+
+    errors = []
+    groups: dict[int, set[str]] = {}
+    for scene_id, label in zip(scene.tolist(), condition.tolist()):
+        groups.setdefault(scene_id, set()).add(label)
+    if any(labels != expected for labels in groups.values()):
+        errors.append("some scenes lack conditions declared by the channel metadata")
+    channels = _labels(handle["channel"])
+    row_k = handle["k_db"][:]
+    if channels.shape != condition.shape or row_k.shape != condition.shape or row_k.dtype.kind != "f":
+        return [*errors, "channel and k_db must have one entry per capture, with numeric k_db"]
+    for label in expected_names:
+        value = np.nan if label in REFERENCE_CONDITIONS else rician_k_db(label)
+        rows = condition == label
+        channel = label if np.isnan(value) else "rician"
+        if not np.all(channels[rows] == channel):
+            errors.append(f"{label}: unexpected channel metadata")
+        matches = np.isnan(row_k[rows]) if np.isnan(value) else row_k[rows] == np.asarray(value, dtype=row_k.dtype)
+        if not np.all(matches):
+            errors.append(f"{label}: row K values do not match k_dbs metadata")
+    return errors
 
 
 def check_dataset(path: Path, contract: dict) -> list[str]:
@@ -116,9 +171,7 @@ def check_dataset(path: Path, contract: dict) -> list[str]:
                 f"e.g. {incomplete[:3]}"
             )
 
-        unknown = sorted(set(condition.tolist()) - set(conditions))
-        if unknown:
-            errors.append(f"unexpected conditions: {unknown}")
+        errors.extend(check_channel_conditions(handle, condition, scene, conditions))
 
         names = _labels(handle["feature_names"])
         if names.tolist() != features:
@@ -152,6 +205,10 @@ def check_cache(
     contract: dict,
     data_path: Path | None = None,
 ) -> list[str]:
+    try:
+        ordered_conditions([condition])
+    except ValueError as error:
+        return [str(error)]
     errors: list[str] = []
     patterns = contract["token_cache"]["files"]
     paths = {
@@ -249,6 +306,12 @@ def check_result(path: Path, contract: dict) -> list[str]:
         return errors
 
     features = contract["features"]
+    if not isinstance(payload["conditions"], dict) or not payload["conditions"]:
+        return ["conditions must be a nonempty object"]
+    try:
+        ordered_conditions(payload["conditions"])
+    except ValueError as error:
+        return [str(error)]
     for condition, entry in payload["conditions"].items():
         for key in contract["result"]["condition_keys"]:
             if key not in entry:
@@ -290,6 +353,8 @@ def main() -> int:
 
     p_dataset = sub.add_parser("dataset", help="validate a generated HDF5 dataset")
     p_dataset.add_argument("path", type=Path)
+    p_dataset.add_argument("--sig53-pool", type=Path)
+    p_dataset.add_argument("--sig53-selection")
 
     p_cache = sub.add_parser("cache", help="validate one condition token cache")
     p_cache.add_argument("cache_dir", type=Path)
@@ -308,6 +373,17 @@ def main() -> int:
 
     if args.command == "dataset":
         errors = check_dataset(args.path, contract)
+        if bool(args.sig53_pool) != bool(args.sig53_selection):
+            parser.error("Sig53 dataset validation requires both --sig53-pool and --sig53-selection")
+        if args.sig53_pool and not errors:
+            from txfpdinov3.data.sig53_source import PROVENANCE_FILE, validate_provenance
+
+            try:
+                validate_provenance(
+                    args.path, args.sig53_pool, args.path.parent / PROVENANCE_FILE, args.sig53_selection
+                )
+            except (OSError, ValueError, KeyError, TypeError) as error:
+                errors.append(f"Sig53 provenance: {error}")
         label = f"dataset {args.path.name}"
     elif args.command == "cache":
         errors = check_cache(

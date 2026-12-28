@@ -22,6 +22,21 @@ def load_module(name: str, filename: str):
 
 
 class ReportInputTests(unittest.TestCase):
+    def test_report_includes_custom_k_with_numeric_order_and_labels(self) -> None:
+        report = load_module("rf_report_custom_k", "../../skills/rf-report/scripts/report.py")
+        source = ROOT / "results/tx_fingerprint/token_cross_attention/all_channels.json"
+        example = json.loads(source.read_text(encoding="utf-8"))["conditions"]["rician_k0"]
+        names = ("rician_k9", "rician_k3p5", "rician_k-3")
+        payload = {"protocol": {"conditions": list(names)}, "conditions": dict.fromkeys(names, example)}
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "custom.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            combined, spec = report.load_sources([path])
+        markdown = report.markdown(combined, spec)
+        labels = ["莱斯 K=-3 dB", "莱斯 K=3.5 dB", "莱斯 K=9 dB"]
+        positions = [markdown.index(label) for label in labels]
+        self.assertEqual(positions, sorted(positions))
+
     def test_line_chart_preserves_metric_values_and_contract_order(self) -> None:
         report = load_module("rf_report_line_chart", "../../skills/rf-report/scripts/report.py")
         combined, spec = report.load_sources([ROOT / "results/tx_fingerprint/token_cross_attention/all_channels.json"])
@@ -44,13 +59,29 @@ class ReportInputTests(unittest.TestCase):
                         order = [name for name in spec["conditions"] if name in conditions]
                         self.assertEqual(len(figure.axes), 3)
                         for axis, metric in zip(figure.axes, ("auc", "pd", "pfa")):
-                            self.assertEqual(len(axis.lines), len(order))
-                            for line, condition in zip(axis.lines, order):
+                            data_lines = [line for line in axis.lines if line.get_gid() != "chance-reference"]
+                            self.assertEqual(len(data_lines), len(order))
+                            self.assertFalse(axis.spines["top"].get_visible())
+                            self.assertFalse(axis.spines["right"].get_visible())
+                            self.assertTrue(all(not line.get_visible() for line in axis.get_xgridlines()))
+                            self.assertTrue(all(line.get_visible() for line in axis.get_ygridlines()))
+                            self.assertEqual(len({line.get_marker() for line in data_lines}), len(order))
+                            annotations = [text for text in axis.texts if text.get_gid() == "endpoint-label"]
+                            self.assertEqual(len(annotations), len(order))
+                            heights = sorted(annotation.get_position()[1] for annotation in annotations)
+                            self.assertTrue(all(right - left >= 0.064 for left, right in zip(heights, heights[1:])))
+                            for line, annotation, condition in zip(data_lines, annotations, order):
                                 self.assertEqual(line.get_label(), spec["condition_labels"][condition])
+                                self.assertGreaterEqual(line.get_linewidth(), 2.5)
+                                self.assertEqual(annotation.get_text(), f"{line.get_ydata()[-1]:.3f}")
                                 self.assertEqual(
                                     list(line.get_ydata()),
                                     [subset["conditions"][condition]["features"][feature][metric] for feature in spec["features"]],
                                 )
+                            baselines = [line for line in axis.lines if line.get_gid() == "chance-reference"]
+                            self.assertEqual(len(baselines), 1 if metric == "auc" else 0)
+                            if baselines:
+                                self.assertEqual(list(baselines[0].get_ydata()), [0.5, 0.5])
                         self.assertEqual(
                             [tick.get_text() for tick in figure.axes[-1].get_xticklabels()],
                             [spec["feature_labels"][feature] for feature in spec["features"]],

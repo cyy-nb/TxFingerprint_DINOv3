@@ -104,6 +104,10 @@ AUC, PD, and measured PFA in three panels, even when only AUC or PD heatmaps are
 requested. Each line is one covered channel; the horizontal axis follows the
 contract's six-fingerprint order. Categories are discrete, so the connecting
 lines do not imply interpolation. A single covered channel is supported.
+The reference-style presentation uses muted colors, distinct marker shapes,
+horizontal gridlines, a bottom legend, and three-decimal endpoint labels.
+Overlapping endpoint labels are separated with leader lines; their displayed
+values are unchanged. Only the AUC panel has a labeled chance baseline at 0.5.
 
 ## Scope
 

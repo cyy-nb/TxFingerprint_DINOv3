@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://txfingerprint.local/schemas/run-manifest.schema.json",
+  "title": "RF Fingerprint Agent Run Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "status", "started_at", "finished_at", "steps", "contract_checks", "artifacts", "failure"],
+  "anyOf": [{"required": ["run_root"]}, {"required": ["manifest_path"]}],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "status": {"type": "string", "enum": ["running", "completed", "failed", "incomplete"]},
+    "project_root": {"type": "string", "minLength": 1},
+    "run_root": {"type": "string", "minLength": 1},
+    "run_id": {"type": "string", "minLength": 1},
+    "manifest_path": {"type": "string", "minLength": 1},
+    "summary_path": {"type": "string", "minLength": 1},
+    "plan_hash": {"type": ["string", "null"]},
+    "scientific_status": {"type": "string"},
+    "started_at": {"type": "string", "minLength": 1},
+    "finished_at": {"type": ["string", "null"]},
+    "preset": {"type": ["string", "null"], "enum": ["smoke", "formal", null]},
+    "config": {"type": "object"},
+    "preflight": {"type": "object"},
+    "dag": {"type": "array", "items": {"type": "object"}},
+    "steps": {"type": "array", "items": {"$ref": "#/$defs/step"}},
+    "contract_checks": {"type": "object", "additionalProperties": {"type": "boolean"}},
+    "artifacts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/artifact"}},
+    "failure": {"type": ["object", "null"], "required": ["step_id"]}
+  },
+  "$defs": {
+    "step": {
+      "type": "object",
+      "required": ["step_id", "command", "exit_code", "log", "artifacts"],
+      "properties": {
+        "step_id": {"type": "string", "minLength": 1},
+        "command": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "exit_code": {"type": ["integer", "null"]},
+        "log": {"type": ["string", "null"], "minLength": 1},
+        "started_at": {"type": ["string", "null"]},
+        "finished_at": {"type": ["string", "null"]},
+        "artifacts": {"type": "array", "items": {"$ref": "#/$defs/artifact"}},
+        "missing_expected_artifacts": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "required": ["path", "exists"],
+      "properties": {
+        "path": {"type": "string"},
+        "exists": {"type": "boolean"},
+        "readable": {"type": "boolean"},
+        "size_bytes": {"type": ["integer", "null"], "minimum": 0},
+        "sha256": {"type": ["string", "null"]}
+      }
+    }
+  }
+}
